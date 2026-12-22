@@ -1,0 +1,6 @@
+{
+  "name": "AeroX AI-SaaS",
+  "description": "AeroX AI-SaaS platformasi: 10 ta AI modul, kriptografik token ledger, referal TOP-5 musobaqasi va g'azna himoyasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
