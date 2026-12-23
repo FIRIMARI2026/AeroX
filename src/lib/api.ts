@@ -1,12 +1,48 @@
-let memoryToken: string | null = null;
+const AUTH_TOKEN_KEY = 'aerox_auth_token';
+const LAST_EMAIL_KEY = 'aerox_last_email';
+
+function readStorage(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (value) {
+      window.localStorage.setItem(key, value);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore quota / private mode storage errors
+  }
+}
+
+let memoryToken: string | null = readStorage(AUTH_TOKEN_KEY);
 let memoryAdminToken: string | null = null;
 
-export function setAuthToken(token: string | null): void {
+export function setAuthToken(token: string | null, remember = true): void {
   memoryToken = token;
+  writeStorage(AUTH_TOKEN_KEY, token && remember ? token : null);
 }
 
 export function getAuthToken(): string | null {
   return memoryToken;
+}
+
+export function getLastEmail(): string {
+  return readStorage(LAST_EMAIL_KEY) ?? '';
+}
+
+export function setLastEmail(email: string): void {
+  const clean = email.trim().toLowerCase();
+  if (clean && clean.includes('@')) {
+    writeStorage(LAST_EMAIL_KEY, clean);
+  }
 }
 
 export function setAdminToken(token: string | null): void {

@@ -27,7 +27,7 @@ import {
   type SiteGateSectionId,
   type TokenPackage,
 } from './shared/catalog';
-import { apiFetch, getAdminToken, setAuthToken } from './lib/api';
+import { apiFetch, getAdminToken, getAuthToken, setAuthToken, setLastEmail } from './lib/api';
 import {
   auth,
   ensureUserRecords,
@@ -193,6 +193,7 @@ export default function App() {
   const [unlockedGates, setUnlockedGates] = useState<Record<string, boolean>>({});
   const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState<boolean>(true);
   const [authOpen, setAuthOpen] = useState<boolean>(false);
+  const [showLegacyPanels, setShowLegacyPanels] = useState<boolean>(false);
   const [adminGateOpen, setAdminGateOpen] = useState<boolean>(false);
   const [webhooks, setWebhooks] = useState<{ payme: boolean; click: boolean; stripe: boolean } | null>(
     null
@@ -242,10 +243,23 @@ export default function App() {
       setActiveTab('showcase');
     }
 
+    if (getAuthToken()) {
+      apiFetch<{ user: PublicUser }>('/api/auth/me')
+        .then((res) => {
+          setUser(res.user);
+          if (res.user.email) setLastEmail(res.user.email);
+        })
+        .catch(() => {
+          setAuthToken(null);
+          setUser(null);
+        });
+    }
+
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
         try {
           const acc = await ensureUserRecords(fbUser);
+          if (acc.email) setLastEmail(acc.email);
           setFbAccount(acc);
         } catch {
           setFbAccount(null);
@@ -577,8 +591,8 @@ export default function App() {
                 modules={localizedModules}
                 user={user}
                 onSelectModule={handleSelectModule}
-                onOpenTopup={() => handleNavClick('ledger')}
-                onOpenAuth={() => setAuthOpen(true)}
+                onOpenTopup={() => handleNavClick('store')}
+                onOpenAuth={() => (fbAccount ? handleNavClick('store') : setAuthOpen(true))}
                 onOpenHalls={() => handleNavClick('referrals')}
               />
             </div>
@@ -734,14 +748,26 @@ export default function App() {
                 )}
               </div>
 
-              <LedgerView
-                user={user}
-                paymentSettings={paymentSettings}
-                tokenPackages={tokenPackages}
-                onUserUpdate={setUser}
-                onOpenAuth={() => setAuthOpen(true)}
-                onLogout={handleLogout}
-              />
+              {user || !fbAccount || showLegacyPanels ? (
+                <LedgerView
+                  user={user}
+                  paymentSettings={paymentSettings}
+                  tokenPackages={tokenPackages}
+                  onUserUpdate={setUser}
+                  onOpenAuth={() => setAuthOpen(true)}
+                  onLogout={handleLogout}
+                />
+              ) : (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowLegacyPanels(true)}
+                    className="text-xs font-medium text-slate-500 hover:text-blue-600 underline underline-offset-4 cursor-pointer"
+                  >
+                    Eski email balansi va to‘lov tarixini ochish (ixtiyoriy)
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -760,7 +786,19 @@ export default function App() {
                 onAccountUpdate={setFbAccount}
                 onOpenAuth={() => setAuthOpen(true)}
               />
-              <WithdrawView user={user} onUserUpdate={setUser} onOpenAuth={() => setAuthOpen(true)} />
+              {user || !fbAccount || showLegacyPanels ? (
+                <WithdrawView user={user} onUserUpdate={setUser} onOpenAuth={() => setAuthOpen(true)} />
+              ) : (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowLegacyPanels(true)}
+                    className="text-xs font-medium text-slate-500 hover:text-blue-600 underline underline-offset-4 cursor-pointer"
+                  >
+                    Eski email hisobidan yechish bo‘limini ochish (ixtiyoriy)
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -836,12 +874,16 @@ export default function App() {
       <AuthModal
         open={authOpen}
         hasAdmin={true}
+        currentUser={user}
+        currentFbAccount={fbAccount}
         onClose={() => setAuthOpen(false)}
         onSuccess={(loggedInUser) => {
           setUser(loggedInUser);
+          if (loggedInUser.email) setLastEmail(loggedInUser.email);
           refreshMeta();
         }}
         onFirebaseSuccess={(acc) => {
+          if (acc.email) setLastEmail(acc.email);
           setFbAccount(acc);
         }}
       />
