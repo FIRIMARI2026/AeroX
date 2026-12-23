@@ -1,6 +1,7 @@
-import express, { Request, Response, NextFunction } from 'express';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
@@ -30,7 +31,9 @@ import {
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'aerox-data')
+  : path.resolve(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'aerox-db.json');
 const VAULT_KEY_PATH = path.join(DATA_DIR, '.aerox-vault.key');
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -741,7 +744,7 @@ function parseApiError(err: unknown): { status: number; message: string } {
   };
 }
 
-const app = express();
+export const app = express();
 app.use(express.json({ limit: '1mb' }));
 
 // Prune expired sessions periodically
@@ -2471,7 +2474,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start AeroX server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start AeroX server:', err);
+    process.exit(1);
+  });
+}
+
+export default app;
