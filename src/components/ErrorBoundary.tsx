@@ -33,17 +33,17 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#09090B] text-zinc-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-[#111114] border border-[#27272A] rounded-2xl p-6 space-y-4">
-            <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/30 flex items-center justify-center text-red-400">
+        <div className="min-h-screen bg-[#f4f7fb] text-slate-900 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-200 flex items-center justify-center text-red-600">
               <AlertTriangle className="w-5 h-5" />
             </div>
             <h1 className="text-lg font-semibold">Xatolik yuz berdi</h1>
-            <p className="text-sm text-zinc-400 break-words">{this.state.message}</p>
+            <p className="text-sm text-slate-600 break-words">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               Sahifani yangilash

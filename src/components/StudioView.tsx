@@ -18,6 +18,7 @@ import {
   STUDIO_TEMPLATES,
   extractHtmlBlock,
   formatNum,
+  type CreationCatalogItem,
   type ModelTier,
   type PrivateUserAccount,
   type StudioRunRecord,
@@ -35,6 +36,8 @@ interface StudioViewProps {
   onOpenAuth: () => void;
   onOpenWallet: () => void;
   onOpenShowcaseItem?: (itemId: string) => void;
+  preset?: CreationCatalogItem | null;
+  onPresetConsumed?: () => void;
 }
 
 const TIER_ORDER: ModelTier[] = ['LIGHT', 'MEDIUM', 'HEAVY'];
@@ -45,6 +48,8 @@ export function StudioView({
   onOpenAuth,
   onOpenWallet,
   onOpenShowcaseItem,
+  preset,
+  onPresetConsumed,
 }: StudioViewProps) {
   const { lang } = useI18n();
   const [selectedTemplateId, setSelectedTemplateId] = useState(STUDIO_TEMPLATES[0].id);
@@ -72,6 +77,17 @@ export function StudioView({
   const spec = MODEL_TIERS[tier];
   const totalBalance = account ? account.promoTokens + account.paidTokens : 0;
   const htmlPreview = useMemo(() => extractHtmlBlock(output), [output]);
+
+  useEffect(() => {
+    if (!preset) return;
+    setSelectedTemplateId('custom');
+    setTier(preset.tier);
+    setSystemInstruction(preset.systemInstruction);
+    setPrompt(preset.prompt);
+    setMaxTokens(Math.min(MODEL_TIERS[preset.tier].maxOutputTokens, 2048));
+    setError(null);
+    onPresetConsumed?.();
+  }, [preset, onPresetConsumed]);
 
   useEffect(() => {
     if (!account) {
@@ -161,11 +177,7 @@ export function StudioView({
 
       setOutput(String(data.output ?? ''));
       setLastEconomics(data.economics);
-      if (data.hasHtmlPreview) {
-        setOutputView('preview');
-      } else {
-        setOutputView('output');
-      }
+      setOutputView(data.hasHtmlPreview ? 'preview' : 'output');
 
       const tpl = STUDIO_TEMPLATES.find((x) => x.id === selectedTemplateId);
       const saved = await deductTokensAndSaveStudioRun({
@@ -222,39 +234,25 @@ export function StudioView({
     }
   }
 
-  const labels = {
-    title: lang === 'ru' ? 'AeroX Studio' : lang === 'en' ? 'AeroX Studio' : 'AeroX Studio',
-    sub:
-      lang === 'ru'
-        ? 'Системные инструкции, роутер моделей и изолированный Live Preview'
-        : lang === 'en'
-          ? 'System instructions, Model Router, and sandboxed Live Preview'
-          : 'System Instruction, Model Router va izolyatsiyalangan Live Preview',
-    run: lang === 'ru' ? 'Запустить' : lang === 'en' ? 'Run' : 'Ishga tushirish',
-    running: lang === 'ru' ? 'Генерация...' : lang === 'en' ? 'Generating...' : 'Ishlanmoqda...',
-    sysLabel: lang === 'ru' ? 'System Instruction' : lang === 'en' ? 'System Instruction' : 'System Instruction',
-    promptLabel: lang === 'ru' ? 'Промпт / Задача' : lang === 'en' ? 'Prompt / Task' : 'Prompt / Vazifa',
-    templates: lang === 'ru' ? 'Шаблоны' : lang === 'en' ? 'Templates' : 'Tayyor shablonlar',
-    publish: lang === 'ru' ? 'В Showcase' : lang === 'en' ? 'Publish to Showcase' : 'Showcasega joylash',
-    published: lang === 'ru' ? 'Опубликовано' : lang === 'en' ? 'Published' : 'Joylandi',
-    history: lang === 'ru' ? 'История Studio (Firestore)' : lang === 'en' ? 'Studio History (Firestore)' : 'Saqlangan ishlar (Firestore)',
-  };
-
   return (
     <div className="space-y-5">
-      {/* Studio Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#111114] border border-[#27272A] rounded-2xl p-4 sm:p-5">
+      {/* Vibrant Light Header */}
+      <div className="bg-gradient-to-r from-indigo-50 via-blue-50 to-cyan-50 border border-blue-200/80 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-zinc-100">
-              {labels.title}
+            <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
+              AeroX Studio
             </h1>
-            <span className="text-[11px] font-mono text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 px-2 py-0.5 rounded-md">
-              v2.0
+            <span className="text-[11px] font-mono font-semibold text-indigo-700 bg-white border border-indigo-200 px-2 py-0.5 rounded-md">
+              Model Router
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-zinc-400">{labels.sub}</p>
+          <p className="text-xs sm:text-sm text-slate-600">
+            System Instruction, Temperature, Model Router (5 / 15 / 50 tok) va xavfsiz Live Preview — hammasi Firebase da saqlanadi.
+          </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -262,26 +260,26 @@ export function StudioView({
             <button
               type="button"
               onClick={onOpenWallet}
-              className="px-3 py-2 text-xs font-mono bg-[#18181B] border border-[#27272A] rounded-lg text-zinc-200 hover:border-zinc-600 transition-colors tabular-nums cursor-pointer"
+              className="px-3 py-2 text-xs font-mono font-semibold bg-white border border-blue-200 rounded-xl text-slate-800 hover:bg-blue-50 transition-colors tabular-nums cursor-pointer shadow-xs"
             >
-              <span className="text-emerald-400">{formatNum(account.promoTokens)}</span>
-              <span className="text-zinc-500 mx-1">/</span>
-              <span className="text-indigo-400">{formatNum(account.paidTokens)}</span>
-              <span className="text-zinc-500 ml-1">tok</span>
+              <span className="text-emerald-700">{formatNum(account.promoTokens)}</span>
+              <span className="text-slate-400 mx-1">/</span>
+              <span className="text-blue-700">{formatNum(account.paidTokens)}</span>
+              <span className="text-slate-500 ml-1">tok</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={onOpenAuth}
-              className="px-3.5 py-2 text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition-colors cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl transition-colors cursor-pointer"
             >
-              Google / Kirish
+              Google bilan kirish
             </button>
           )}
           <button
             type="button"
             onClick={() => setShowSettings((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#18181B] border border-[#27272A] text-zinc-300 hover:text-white rounded-lg transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Parametrlar
@@ -291,8 +289,8 @@ export function StudioView({
 
       {/* Templates Row */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        <span className="text-[11px] font-medium text-zinc-500 uppercase tracking-wider shrink-0 pr-1">
-          {labels.templates}:
+        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider shrink-0 pr-1">
+          Shablonlar:
         </span>
         {STUDIO_TEMPLATES.map((tpl) => {
           const active = tpl.id === selectedTemplateId;
@@ -302,10 +300,10 @@ export function StudioView({
               key={tpl.id}
               type="button"
               onClick={() => applyTemplate(tpl.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 active
-                  ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200'
-                  : 'bg-[#111114] border-[#27272A] text-zinc-400 hover:text-zinc-200 hover:border-zinc-600'
+                  ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                  : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-700'
               }`}
             >
               {label}
@@ -314,17 +312,15 @@ export function StudioView({
         })}
       </div>
 
-      {/* Main Split Workspace */}
+      {/* Split Workspace */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        {/* Left: Controls & Prompt */}
         <div className="xl:col-span-5 space-y-4">
           {showSettings && (
-            <div className="bg-[#111114] border border-[#27272A] rounded-2xl p-4 space-y-4">
-              {/* Model Router */}
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-4 shadow-xs">
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-zinc-300">Model Router</span>
-                  <span className="font-mono text-zinc-500 tabular-nums">
+                  <span className="font-semibold text-slate-800">Model Router</span>
+                  <span className="font-mono text-slate-500 tabular-nums">
                     Kvota: {spec.perMinLimit}/daq · {spec.dailyLimit}/kun
                   </span>
                 </div>
@@ -339,12 +335,16 @@ export function StudioView({
                         onClick={() => pickTier(tKey)}
                         className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           active
-                            ? 'bg-indigo-500/15 border-indigo-500/50 text-white'
-                            : 'bg-[#18181B] border-[#27272A] text-zinc-400 hover:border-zinc-600'
+                            ? 'bg-gradient-to-br from-blue-600 to-indigo-600 border-blue-600 text-white shadow-xs'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-300'
                         }`}
                       >
-                        <div className="text-xs font-semibold">{item.label}</div>
-                        <div className="text-[11px] font-mono text-zinc-300 tabular-nums mt-0.5">
+                        <div className="text-xs font-bold">{item.label}</div>
+                        <div
+                          className={`text-[11px] font-mono tabular-nums mt-0.5 ${
+                            active ? 'text-blue-100' : 'text-slate-500'
+                          }`}
+                        >
                           {item.costTokens} tok
                         </div>
                       </button>
@@ -353,23 +353,23 @@ export function StudioView({
                 </div>
               </div>
 
-              {/* System Instruction */}
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-300 block">{labels.sysLabel}</label>
+                <label className="text-xs font-semibold text-slate-700 block">
+                  System Instruction
+                </label>
                 <textarea
                   value={systemInstruction}
                   onChange={(e) => setSystemInstruction(e.target.value)}
                   rows={3}
-                  className="w-full px-3 py-2 text-xs leading-relaxed bg-[#09090B] border border-[#27272A] rounded-xl text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500 resize-y"
+                  className="w-full px-3 py-2 text-xs leading-relaxed bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
                 />
               </div>
 
-              {/* Sliders */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <div className="flex justify-between text-[11px] text-zinc-400">
+                  <div className="flex justify-between text-[11px] text-slate-600">
                     <span>Temperature</span>
-                    <span className="font-mono text-zinc-200 tabular-nums">
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
                       {temperature.toFixed(2)}
                     </span>
                   </div>
@@ -380,13 +380,15 @@ export function StudioView({
                     step={0.05}
                     value={temperature}
                     onChange={(e) => setTemperature(Number(e.target.value))}
-                    className="w-full accent-indigo-500 cursor-pointer"
+                    className="w-full accent-blue-600 cursor-pointer"
                   />
                 </div>
                 <div className="space-y-1">
-                  <div className="flex justify-between text-[11px] text-zinc-400">
+                  <div className="flex justify-between text-[11px] text-slate-600">
                     <span>max_tokens</span>
-                    <span className="font-mono text-zinc-200 tabular-nums">{maxTokens}</span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {maxTokens}
+                    </span>
                   </div>
                   <input
                     type="range"
@@ -395,55 +397,54 @@ export function StudioView({
                     step={128}
                     value={maxTokens}
                     onChange={(e) => setMaxTokens(Number(e.target.value))}
-                    className="w-full accent-indigo-500 cursor-pointer"
+                    className="w-full accent-blue-600 cursor-pointer"
                   />
                 </div>
               </div>
             </div>
           )}
 
-          {/* Prompt Editor */}
-          <div className="bg-[#111114] border border-[#27272A] rounded-2xl p-4 space-y-3">
-            <label className="text-xs font-medium text-zinc-300 block">{labels.promptLabel}</label>
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-xs">
+            <label className="text-xs font-semibold text-slate-700 block">Prompt / Vazifa</label>
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               rows={6}
               placeholder="Vazifa yoki UI/kod yaratish buyrug‘ini yozing..."
-              className="w-full px-3.5 py-2.5 text-sm leading-relaxed bg-[#09090B] border border-[#27272A] rounded-xl text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500 resize-y"
+              className="w-full px-3.5 py-2.5 text-sm leading-relaxed bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
             />
 
             {error && (
-              <div className="flex items-start gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
                 <span>{error}</span>
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <div className="text-[11px] text-zinc-500 font-mono tabular-nums">
+            <div className="flex items-center justify-between gap-3 pt-1 flex-wrap">
+              <div className="text-[11px] text-slate-500 font-mono tabular-nums">
                 {spec.label}: {spec.costTokens} tok · {formatNum(spec.costTokens * 1250)} UZS
               </div>
               <button
                 type="button"
                 disabled={running}
                 onClick={handleRun}
-                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 rounded-xl disabled:opacity-50 transition-all cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-5 py-2 text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl disabled:opacity-50 transition-all cursor-pointer shadow-xs"
               >
                 {running ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    {labels.running}
+                    Ishlanmoqda...
                   </>
                 ) : !account ? (
                   <>
                     <Lock className="w-4 h-4" />
-                    Kirish ({spec.costTokens} tok)
+                    Google bilan kirish
                   </>
                 ) : (
                   <>
                     <Play className="w-4 h-4" />
-                    {labels.run} (-{spec.costTokens} tok)
+                    Ishga tushirish (-{spec.costTokens} tok)
                   </>
                 )}
               </button>
@@ -451,17 +452,16 @@ export function StudioView({
           </div>
         </div>
 
-        {/* Right: Output & Sandboxed Live Preview */}
-        <div className="xl:col-span-7 flex flex-col bg-[#111114] border border-[#27272A] rounded-2xl overflow-hidden min-h-[460px]">
-          <div className="px-4 py-3 border-b border-[#27272A] flex items-center justify-between gap-2 flex-wrap">
-            <div className="inline-flex items-center bg-[#09090B] border border-[#27272A] rounded-lg p-0.5">
+        <div className="xl:col-span-7 flex flex-col bg-white border border-slate-200/90 rounded-2xl overflow-hidden min-h-[460px] shadow-xs">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2 flex-wrap">
+            <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg p-0.5">
               <button
                 type="button"
                 onClick={() => setOutputView('output')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   outputView === 'output'
-                    ? 'bg-[#18181B] text-white'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Code2 className="w-3.5 h-3.5" />
@@ -470,10 +470,10 @@ export function StudioView({
               <button
                 type="button"
                 onClick={() => setOutputView('preview')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   outputView === 'preview'
-                    ? 'bg-[#18181B] text-white'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -487,47 +487,47 @@ export function StudioView({
                   <button
                     type="button"
                     onClick={() => onOpenShowcaseItem?.(publishedId)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
-                    {labels.published}
+                    Joylandi
                   </button>
                 ) : (
                   <button
                     type="button"
                     disabled={publishing || !account}
                     onClick={handlePublishShowcase}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#18181B] border border-[#27272A] text-zinc-200 hover:border-indigo-500/50 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:border-blue-400 hover:text-blue-700 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     {publishing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <Share2 className="w-3.5 h-3.5" />
                     )}
-                    {labels.publish}
+                    Showcasega joylash
                   </button>
                 )}
               </div>
             )}
           </div>
 
-          <div className="flex-1 bg-[#09090B] overflow-auto">
+          <div className="flex-1 bg-slate-50/40 overflow-auto">
             {!output ? (
               <div className="h-full min-h-[340px] flex flex-col items-center justify-center p-8 text-center space-y-2">
-                <div className="w-11 h-11 rounded-xl bg-indigo-500/10 border border-indigo-500/25 flex items-center justify-center text-indigo-400">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
                   <Sparkles className="w-5 h-5" />
                 </div>
-                <p className="text-sm font-medium text-zinc-300">
+                <p className="text-sm font-semibold text-slate-800">
                   Natija shu yerda paydo bo‘ladi
                 </p>
-                <p className="text-xs text-zinc-500 max-w-sm">
+                <p className="text-xs text-slate-500 max-w-sm">
                   HTML/UI kod so‘rasangiz, Live Preview bo‘limida xavfsiz izolyatsiyalangan iframe ichida jonli ko‘rasiz.
                 </p>
               </div>
             ) : outputView === 'preview' && htmlPreview ? (
               <div className="flex flex-col h-full min-h-[380px]">
-                <div className="px-3 py-1.5 bg-emerald-500/10 border-b border-emerald-500/20 text-[11px] text-emerald-300 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <div className="px-3 py-1.5 bg-emerald-50 border-b border-emerald-200 text-[11px] font-medium text-emerald-800 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
                   Sandboxed Live Preview (izolyatsiyalangan muhit)
                 </div>
                 <iframe
@@ -538,31 +538,30 @@ export function StudioView({
                 />
               </div>
             ) : outputView === 'preview' ? (
-              <div className="p-6 text-center text-xs text-zinc-500 min-h-[320px] flex items-center justify-center">
-                Bu javobda HTML hujjat (` ```html `) topilmadi. Matn/kod ko‘rinishiga o‘ting yoki UI/HTML demo so‘rang.
+              <div className="p-6 text-center text-xs text-slate-500 min-h-[320px] flex items-center justify-center">
+                Bu javobda HTML hujjat (` ```html `) topilmadi. Kod / Matn ko‘rinishiga o‘ting yoki HTML UI demo so‘rang.
               </div>
             ) : (
-              <pre className="p-4 sm:p-5 text-xs sm:text-[13px] leading-relaxed font-mono text-zinc-200 whitespace-pre-wrap break-words">
+              <pre className="p-4 sm:p-5 text-xs sm:text-[13px] leading-relaxed font-mono text-slate-800 whitespace-pre-wrap break-words bg-white">
                 {output}
               </pre>
             )}
           </div>
 
-          {/* Economics Footer */}
           {lastEconomics && (
-            <div className="px-4 py-2.5 border-t border-[#27272A] bg-[#111114] flex items-center justify-between gap-3 flex-wrap text-[11px] font-mono tabular-nums">
-              <span className="text-zinc-400">
+            <div className="px-4 py-2.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 flex-wrap text-[11px] font-mono tabular-nums">
+              <span className="text-slate-600">
                 API tannarx:{' '}
-                <strong className="text-zinc-200">${lastEconomics.estCostUsd.toFixed(5)}</strong> (
+                <strong className="text-slate-900">${lastEconomics.estCostUsd.toFixed(5)}</strong> (
                 {formatNum(Math.round(lastEconomics.estCostUzs))} UZS)
               </span>
-              <span className="text-zinc-400">
+              <span className="text-slate-600">
                 Tushum:{' '}
-                <strong className="text-indigo-300">
+                <strong className="text-blue-700">
                   {formatNum(Math.round(lastEconomics.revenueUzs))} UZS
                 </strong>
               </span>
-              <span className="text-emerald-400">
+              <span className="text-emerald-700 font-semibold">
                 Marja: +{formatNum(Math.round(lastEconomics.marginUzs))} UZS
               </span>
             </div>
@@ -570,12 +569,11 @@ export function StudioView({
         </div>
       </div>
 
-      {/* Persistent Run History */}
       {account && runs.length > 0 && (
-        <div className="bg-[#111114] border border-[#27272A] rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
-            <Clock className="w-4 h-4 text-zinc-500" />
-            {labels.history} ({runs.length})
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+            <Clock className="w-4 h-4 text-blue-600" />
+            Saqlangan Studio ishlari — Firestore ({runs.length})
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {runs.slice(0, 6).map((r) => (
@@ -595,17 +593,17 @@ export function StudioView({
                     marginUzs: r.marginUzs,
                   });
                 }}
-                className="p-3 text-left rounded-xl bg-[#09090B] border border-[#27272A] hover:border-indigo-500/40 transition-colors cursor-pointer space-y-1.5"
+                className="p-3 text-left rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-400 transition-colors cursor-pointer space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
                     {r.tier} · -{r.costTokens} tok
                   </span>
-                  <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                  <span className="text-[10px] font-mono text-slate-500 tabular-nums">
                     ${r.costUsd.toFixed(4)}
                   </span>
                 </div>
-                <p className="text-xs text-zinc-200 line-clamp-2">{r.title}</p>
+                <p className="text-xs font-medium text-slate-800 line-clamp-2">{r.title}</p>
               </button>
             ))}
           </div>

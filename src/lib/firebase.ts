@@ -24,6 +24,8 @@ import {
   limit,
   serverTimestamp,
   increment,
+  onSnapshot,
+  runTransaction,
   Timestamp,
   type DocumentData,
 } from 'firebase/firestore';
@@ -31,19 +33,41 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   ADMIN_EMAIL_BOOTSTRAP,
   WELCOME_PROMO_TOKENS,
+  TOKEN_PRICE_UZS,
+  DEFAULT_STORE_PACKAGES,
   computeTierFromXp,
   type AdminAuditLog,
+  type AdminCardVaultDoc,
+  type AdminDbMasterLock,
+  type AdminPayoutSettings,
   type AiMetricRecord,
   type CustomOrderRecord,
   type CustomOrderStatus,
+  type DecryptedCardVaultPayload,
   type DualLedgerEntry,
   type DuelRecord,
+  type FirestorePaymentOrder,
   type ModelTier,
+  type OrderGatewayMethod,
+  type PaymentReceiptRecord,
+  type PayoutRequestRecord,
   type PrivateUserAccount,
+  type ReceiptStatus,
   type ShowcaseItem,
+  type SiteGateRecord,
+  type SiteGateSectionId,
   type StudioRunRecord,
+  type TokenCatalogPackage,
   type UserProfile,
 } from '../shared/catalog';
+import {
+  decryptJsonWithPassword,
+  encryptJsonWithPassword,
+  generateRandomSaltBase64,
+  generateReceiptNumber,
+  hashSecretPbkdf2,
+  verifySecretPbkdf2,
+} from './security';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -440,6 +464,24 @@ export async function fetchUserAccount(uid: string): Promise<PrivateUserAccount 
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, `users/${uid}`);
   }
+}
+
+export function subscribeUserAccount(
+  uid: string,
+  onUpdate: (acc: PrivateUserAccount) => void
+): () => void {
+  const ref = doc(db, 'users', uid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (snap.exists()) {
+        onUpdate(mapUserDoc(uid, snap.data()));
+      }
+    },
+    (error) => {
+      console.error('users snapshot error:', error);
+    }
+  );
 }
 
 export async function fetchUserLedger(uid: string): Promise<DualLedgerEntry[]> {
@@ -1077,3 +1119,849 @@ export async function adminGrantTokens(params: {
     handleFirestoreError(error, OperationType.UPDATE, `users/${params.target.uid}`);
   }
 }
+
+// ─── Hidden Admin Payout Card Settings (strictly admin-only) ─────────
+export async function fetchAdminPayoutSettings(): Promise<AdminPayoutSettings | null> {
+  try {
+    const snap = await getDoc(doc(db, 'admin_settings', 'payout'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      receiverName: String(d.receiverName ?? ''),
+      bankName: String(d.bankName ?? ''),
+      cardLast4: String(d.cardLast4 ?? ''),
+      cardMasked: String(d.cardMasked ?? ''),
+      cardExpiry: String(d.cardExpiry ?? ''),
+      autoRouteEnabled: Boolean(d.autoRouteEnabled),
+      clickMerchantId: String(d.clickMerchantId ?? ''),
+      paymeMerchantId: String(d.paymeMerchantId ?? ''),
+      updatedAtMs: toMs(d.updatedAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'admin_settings/payout');
+  }
+}
+
+export async function saveAdminPayoutSettings(params: {
+  receiverName: string;
+  bankName: string;
+  cardLast4: string;
+  cardMasked: string;
+  cardExpiry: string;
+  autoRouteEnabled: boolean;
+  clickMerchantId?: string;
+  paymeMerchantId?: string;
+}): Promise<AdminPayoutSettings> {
+  const payload = {
+    receiverName: params.receiverName.trim().slice(0, 80),
+    bankName: params.bankName.trim().slice(0, 60),
+    cardLast4: params.cardLast4.slice(0, 4),
+    cardMasked: params.cardMasked.slice(0, 32),
+    cardExpiry: params.cardExpiry.trim().slice(0, 5),
+    autoRouteEnabled: Boolean(params.autoRouteEnabled),
+    clickMerchantId: (params.clickMerchantId ?? '').trim().slice(0, 64),
+    paymeMerchantId: (params.paymeMerchantId ?? '').trim().slice(0, 64),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'admin_settings', 'payout'), payload);
+    return {
+      ...payload,
+      updatedAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'admin_settings/payout');
+  }
+}
+
+// ─── Token Store Catalog Packages ────────────────────────────────────
+export async function fetchTokenCatalogPackages(onlyEnabled = true): Promise<TokenCatalogPackage[]> {
+  try {
+    const q = query(collection(db, 'token_packages'), limit(40));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        name: String(data.name ?? 'Paket'),
+        tokens: Number(data.tokens ?? 0),
+        bonusPromoTokens: Number(data.bonusPromoTokens ?? 0),
+        priceUzs: Number(data.priceUzs ?? 0),
+        description: String(data.description ?? ''),
+        popular: Boolean(data.popular),
+        enabled: data.enabled !== false,
+        createdAtMs: toMs(data.createdAt),
+        updatedAtMs: toMs(data.updatedAt),
+      };
+    });
+    return items
+      .filter((p) => !onlyEnabled || p.enabled)
+      .sort((a, b) => a.tokens - b.tokens);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'token_packages');
+  }
+}
+
+export async function createTokenCatalogPackage(params: {
+  name: string;
+  tokens: number;
+  bonusPromoTokens: number;
+  priceUzs: number;
+  description: string;
+  popular: boolean;
+}): Promise<TokenCatalogPackage> {
+  const payload = {
+    name: params.name.trim().slice(0, 80),
+    tokens: Math.max(1, Math.min(500000, Math.round(params.tokens))),
+    bonusPromoTokens: Math.max(0, Math.min(50000, Math.round(params.bonusPromoTokens))),
+    priceUzs: Math.max(1000, Math.round(params.priceUzs)),
+    description: params.description.trim().slice(0, 240),
+    popular: Boolean(params.popular),
+    enabled: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const ref = await addDoc(collection(db, 'token_packages'), payload);
+    return { id: ref.id, ...payload, createdAtMs: Date.now(), updatedAtMs: Date.now() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'token_packages');
+  }
+}
+
+export async function deleteTokenCatalogPackage(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'token_packages', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `token_packages/${id}`);
+  }
+}
+
+export async function seedDefaultTokenPackages(): Promise<TokenCatalogPackage[]> {
+  const created: TokenCatalogPackage[] = [];
+  for (const pkg of DEFAULT_STORE_PACKAGES) {
+    created.push(await createTokenCatalogPackage(pkg));
+  }
+  return created;
+}
+
+// ─── Persistent Token Purchase Orders (Routed to Hidden Admin Card) ──
+export async function createFirestorePaymentOrder(params: {
+  account: PrivateUserAccount;
+  packageId: string;
+  packageName: string;
+  tokens: number;
+  bonusPromoTokens: number;
+  amountUzs: number;
+  method: OrderGatewayMethod;
+  payerCardMasked: string;
+  payerCardExpiry: string;
+  referenceNote: string;
+}): Promise<FirestorePaymentOrder> {
+  const payload = {
+    ownerId: params.account.uid,
+    ownerName: params.account.name.slice(0, 80),
+    packageId: params.packageId.slice(0, 80),
+    packageName: params.packageName.slice(0, 100),
+    tokens: Math.max(1, Math.min(500000, Math.round(params.tokens))),
+    bonusPromoTokens: Math.max(0, Math.min(50000, Math.round(params.bonusPromoTokens))),
+    amountUzs: Math.max(1000, Math.round(params.amountUzs)),
+    method: params.method,
+    payerCardMasked: params.payerCardMasked.slice(0, 32),
+    payerCardExpiry: params.payerCardExpiry.slice(0, 10),
+    referenceNote: params.referenceNote.trim().slice(0, 200),
+    routedToAdminCard: true,
+    status: 'PENDING' as const,
+    adminNote: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const ref = await addDoc(collection(db, 'payment_orders'), payload);
+    return {
+      id: ref.id,
+      ...payload,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'payment_orders');
+  }
+}
+
+export async function fetchFirestorePaymentOrders(
+  uid: string,
+  isAdmin: boolean
+): Promise<FirestorePaymentOrder[]> {
+  try {
+    const q = isAdmin
+      ? query(collection(db, 'payment_orders'), limit(100))
+      : query(collection(db, 'payment_orders'), where('ownerId', '==', uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId ?? ''),
+          ownerName: String(data.ownerName ?? ''),
+          packageId: String(data.packageId ?? ''),
+          packageName: String(data.packageName ?? ''),
+          tokens: Number(data.tokens ?? 0),
+          bonusPromoTokens: Number(data.bonusPromoTokens ?? 0),
+          amountUzs: Number(data.amountUzs ?? 0),
+          method: (data.method ?? 'UZCARD_HUMO') as OrderGatewayMethod,
+          payerCardMasked: String(data.payerCardMasked ?? ''),
+          payerCardExpiry: String(data.payerCardExpiry ?? ''),
+          referenceNote: String(data.referenceNote ?? ''),
+          routedToAdminCard: Boolean(data.routedToAdminCard),
+          status: (data.status ?? 'PENDING') as FirestorePaymentOrder['status'],
+          adminNote: String(data.adminNote ?? ''),
+          createdAtMs: toMs(data.createdAt),
+          updatedAtMs: toMs(data.updatedAt),
+        };
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'payment_orders');
+  }
+}
+
+export async function decideFirestorePaymentOrder(params: {
+  adminUid: string;
+  order: FirestorePaymentOrder;
+  decision: 'APPROVED' | 'REJECTED';
+  adminNote: string;
+}): Promise<{
+  alreadyProcessed: boolean;
+  addedPaid: number;
+  addedPromo: number;
+  nextPaid: number | null;
+  nextPromo: number | null;
+}> {
+  const orderRef = doc(db, 'payment_orders', params.order.id);
+  const userRef = doc(db, 'users', params.order.ownerId);
+
+  try {
+    const txResult = await runTransaction(db, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new Error('Buyurtma bazada topilmadi.');
+      }
+      const orderData = orderSnap.data();
+      const curStatus = String(orderData.status ?? 'PENDING');
+      if (curStatus !== 'PENDING') {
+        return {
+          alreadyProcessed: true,
+          addedPaid: 0,
+          addedPromo: 0,
+          nextPaid: null as number | null,
+          nextPromo: null as number | null,
+        };
+      }
+
+      const addPaid = Math.max(0, Math.round(Number(orderData.tokens ?? params.order.tokens ?? 0)));
+      const addPromo = Math.max(
+        0,
+        Math.round(Number(orderData.bonusPromoTokens ?? params.order.bonusPromoTokens ?? 0))
+      );
+
+      if (params.decision === 'APPROVED') {
+        const userSnap = await tx.get(userRef);
+        if (!userSnap.exists()) {
+          throw new Error('Foydalanuvchi hisobi Firestore bazasida topilmadi.');
+        }
+        const curUser = mapUserDoc(params.order.ownerId, userSnap.data());
+        const nextPaid = curUser.paidTokens + addPaid;
+        const nextPromo = curUser.promoTokens + addPromo;
+
+        // Atomically credit tokens AND mark order approved in one transaction
+        tx.update(userRef, {
+          paidTokens: nextPaid,
+          promoTokens: nextPromo,
+          updatedAt: serverTimestamp(),
+        });
+        tx.update(orderRef, {
+          status: 'APPROVED',
+          adminNote: params.adminNote.slice(0, 240),
+          updatedAt: serverTimestamp(),
+        });
+
+        return {
+          alreadyProcessed: false,
+          addedPaid: addPaid,
+          addedPromo: addPromo,
+          nextPaid,
+          nextPromo,
+        };
+      }
+
+      tx.update(orderRef, {
+        status: 'REJECTED',
+        adminNote: params.adminNote.slice(0, 240),
+        updatedAt: serverTimestamp(),
+      });
+      return {
+        alreadyProcessed: false,
+        addedPaid: 0,
+        addedPromo: 0,
+        nextPaid: null as number | null,
+        nextPromo: null as number | null,
+      };
+    });
+
+    if (txResult.alreadyProcessed) {
+      return txResult;
+    }
+
+    // Secondary audit, SHA-256 ledger, and final receipt writes never roll back committed token credit
+    if (params.decision === 'APPROVED' && txResult.nextPaid !== null && txResult.nextPromo !== null) {
+      await appendDualLedgerEntry({
+        ownerId: params.order.ownerId,
+        type: 'ORDER_APPROVED',
+        bucket: 'PAID',
+        delta: txResult.addedPaid,
+        balanceAfterPromo: txResult.nextPromo,
+        balanceAfterPaid: txResult.nextPaid,
+        modelTier: 'SYSTEM',
+        idempotencyKey: `order-ok-${params.order.id}`,
+        auditLog: `Token xaridi tasdiqlandi (+${txResult.addedPaid} paid, +${txResult.addedPromo} promo · ${params.order.amountUzs.toLocaleString('uz-UZ')} UZS)`,
+      }).catch((e) => console.error('ledger write warning:', e));
+
+      await addDoc(collection(db, 'admin_audit_logs'), {
+        adminId: params.adminUid,
+        action: 'PAYMENT_ORDER_APPROVED',
+        targetUid: params.order.ownerId,
+        deltaTokens: txResult.addedPaid,
+        bucket: 'PAID',
+        note: `${params.order.packageName} (${params.order.amountUzs.toLocaleString('uz-UZ')} UZS) -> admin card`,
+        createdAt: serverTimestamp(),
+      }).catch((e) => console.error('audit write warning:', e));
+    }
+
+    await createPaymentReceipt({
+      orderId: params.order.id,
+      orderType: 'TOKEN_PURCHASE',
+      ownerId: params.order.ownerId,
+      ownerName: params.order.ownerName,
+      itemTitle: `${params.order.packageName} (${params.order.tokens} paid tok)`,
+      tokens: params.order.tokens,
+      bonusPromoTokens: params.order.bonusPromoTokens,
+      amountUzs: params.order.amountUzs,
+      paymentMethod: params.order.method,
+      cardMasked: params.order.payerCardMasked,
+      cardExpiry: params.order.payerCardExpiry,
+      status: params.decision === 'APPROVED' ? 'PAID_CONFIRMED' : 'REJECTED',
+      note:
+        params.decision === 'APPROVED'
+          ? 'To‘lov tasdiqlandi va tokenlar darhol hisobga tushirildi'
+          : params.adminNote || 'Buyurtma rad etildi',
+    }).catch(() => {});
+
+    return txResult;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `payment_orders/${params.order.id}`);
+  }
+}
+
+// ─── Card + Expiry Withdrawal Requests (MASKED ONLY — No full PAN/CVV) ─
+export async function createPayoutRequest(params: {
+  account: PrivateUserAccount;
+  amountTokens: number;
+  cardMasked: string;
+  cardLast4: string;
+  cardExpiry: string;
+}): Promise<{ account: PrivateUserAccount; request: PayoutRequestRecord }> {
+  const tokens = Math.round(params.amountTokens);
+  const amountUzs = tokens * TOKEN_PRICE_UZS;
+  const nextPaid = params.account.paidTokens - tokens;
+  if (nextPaid < 0) {
+    throw new Error('Yechiladigan paid_tokens balansi yetarli emas.');
+  }
+
+  try {
+    await updateDoc(doc(db, 'users', params.account.uid), {
+      paidTokens: nextPaid,
+      updatedAt: serverTimestamp(),
+    });
+
+    const payload = {
+      ownerId: params.account.uid,
+      ownerName: params.account.name.slice(0, 80),
+      amountTokens: tokens,
+      amountUzs,
+      cardMasked: params.cardMasked.slice(0, 32),
+      cardLast4: params.cardLast4.slice(0, 4),
+      cardExpiry: params.cardExpiry.slice(0, 5),
+      status: 'PENDING' as const,
+      adminNote: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    const ref = await addDoc(collection(db, 'payout_requests'), payload);
+
+    await appendDualLedgerEntry({
+      ownerId: params.account.uid,
+      type: 'PAYOUT_REQUEST',
+      bucket: 'PAID',
+      delta: -tokens,
+      balanceAfterPromo: params.account.promoTokens,
+      balanceAfterPaid: nextPaid,
+      modelTier: 'SYSTEM',
+      idempotencyKey: `payout-${ref.id}`,
+      auditLog: `Pul yechish so‘rovi (-${tokens} paid · ${params.cardMasked} · ${params.cardExpiry})`,
+    });
+
+    return {
+      account: { ...params.account, paidTokens: nextPaid },
+      request: {
+        id: ref.id,
+        ...payload,
+        createdAtMs: Date.now(),
+        updatedAtMs: Date.now(),
+      },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'payout_requests');
+  }
+}
+
+export async function fetchPayoutRequests(
+  uid: string,
+  isAdmin: boolean
+): Promise<PayoutRequestRecord[]> {
+  try {
+    const q = isAdmin
+      ? query(collection(db, 'payout_requests'), limit(100))
+      : query(collection(db, 'payout_requests'), where('ownerId', '==', uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId ?? ''),
+          ownerName: String(data.ownerName ?? ''),
+          amountTokens: Number(data.amountTokens ?? 0),
+          amountUzs: Number(data.amountUzs ?? 0),
+          cardMasked: String(data.cardMasked ?? ''),
+          cardLast4: String(data.cardLast4 ?? ''),
+          cardExpiry: String(data.cardExpiry ?? ''),
+          status: (data.status ?? 'PENDING') as PayoutRequestRecord['status'],
+          adminNote: String(data.adminNote ?? ''),
+          createdAtMs: toMs(data.createdAt),
+          updatedAtMs: toMs(data.updatedAt),
+        };
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'payout_requests');
+  }
+}
+
+export async function decidePayoutRequest(params: {
+  adminUid: string;
+  req: PayoutRequestRecord;
+  decision: 'APPROVED' | 'REJECTED';
+  adminNote: string;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'payout_requests', params.req.id), {
+      status: params.decision,
+      adminNote: params.adminNote.slice(0, 240),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (params.decision === 'REJECTED') {
+      const targetSnap = await getDoc(doc(db, 'users', params.req.ownerId));
+      if (targetSnap.exists()) {
+        const cur = mapUserDoc(params.req.ownerId, targetSnap.data());
+        const nextPaid = cur.paidTokens + params.req.amountTokens;
+        await updateDoc(doc(db, 'users', params.req.ownerId), {
+          paidTokens: nextPaid,
+          updatedAt: serverTimestamp(),
+        });
+        await appendDualLedgerEntry({
+          ownerId: params.req.ownerId,
+          type: 'PAYOUT_REFUND',
+          bucket: 'PAID',
+          delta: params.req.amountTokens,
+          balanceAfterPromo: cur.promoTokens,
+          balanceAfterPaid: nextPaid,
+          modelTier: 'SYSTEM',
+          idempotencyKey: `payout-refund-${params.req.id}`,
+          auditLog: `Pul yechish rad etildi, balansga qaytarildi (+${params.req.amountTokens} paid)`,
+        });
+      }
+    } else {
+      await addDoc(collection(db, 'admin_audit_logs'), {
+        adminId: params.adminUid,
+        action: 'PAYOUT_APPROVED',
+        targetUid: params.req.ownerId,
+        deltaTokens: -params.req.amountTokens,
+        bucket: 'PAID',
+        note: `Paid out ${params.req.amountUzs.toLocaleString('uz-UZ')} UZS to ${params.req.cardMasked} (${params.req.cardExpiry})`,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await createPaymentReceipt({
+      orderId: params.req.id,
+      orderType: 'CARD_WITHDRAW',
+      ownerId: params.req.ownerId,
+      ownerName: params.req.ownerName,
+      itemTitle: `Kartaga pul yechish (${params.req.amountTokens} paid tok)`,
+      tokens: params.req.amountTokens,
+      bonusPromoTokens: 0,
+      amountUzs: params.req.amountUzs,
+      paymentMethod: 'CARD_PAYOUT',
+      cardMasked: params.req.cardMasked,
+      cardExpiry: params.req.cardExpiry,
+      status: params.decision === 'APPROVED' ? 'PAYOUT_COMPLETED' : 'REJECTED',
+      note:
+        params.decision === 'APPROVED'
+          ? 'Kartaga to‘lov muvaffaqiyatli amalga oshirildi'
+          : 'So‘rov rad etildi, tokenlar balansga qaytarildi',
+    }).catch(() => {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `payout_requests/${params.req.id}`);
+  }
+}
+
+// ─── Immutable Payment Receipts (Chek) ─────────────────────────────────
+export async function createPaymentReceipt(params: {
+  orderId: string;
+  orderType: 'TOKEN_PURCHASE' | 'CARD_WITHDRAW' | 'CUSTOM_ORDER';
+  ownerId: string;
+  ownerName: string;
+  itemTitle: string;
+  tokens: number;
+  bonusPromoTokens?: number;
+  amountUzs: number;
+  paymentMethod: OrderGatewayMethod | 'CARD_PAYOUT';
+  cardMasked?: string;
+  cardExpiry?: string;
+  status: ReceiptStatus;
+  note?: string;
+}): Promise<PaymentReceiptRecord> {
+  const receiptNumber = generateReceiptNumber();
+  const safeTokens = Math.max(0, Math.round(params.tokens));
+  const safeBonus = Math.max(0, Math.round(params.bonusPromoTokens ?? 0));
+  const safeAmount = Math.max(0, Math.round(params.amountUzs));
+  const safeCard = (params.cardMasked ?? '').slice(0, 32);
+  const safeExpiry = (params.cardExpiry ?? '').slice(0, 10);
+  const hashInput = [
+    receiptNumber,
+    params.orderId,
+    params.orderType,
+    params.ownerId,
+    safeTokens,
+    safeAmount,
+    params.paymentMethod,
+    safeCard,
+    params.status,
+  ].join('|');
+  const verificationHash = await sha256Hex(hashInput);
+
+  const payload = {
+    receiptNumber,
+    orderId: params.orderId.slice(0, 128),
+    orderType: params.orderType,
+    ownerId: params.ownerId,
+    ownerName: params.ownerName.slice(0, 80),
+    itemTitle: params.itemTitle.slice(0, 140),
+    tokens: safeTokens,
+    bonusPromoTokens: safeBonus,
+    amountUzs: safeAmount,
+    paymentMethod: params.paymentMethod,
+    cardMasked: safeCard,
+    cardExpiry: safeExpiry,
+    status: params.status,
+    verificationHash,
+    note: (params.note ?? '').slice(0, 240),
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    const ref = await addDoc(collection(db, 'receipts'), payload);
+    return {
+      id: ref.id,
+      ...payload,
+      createdAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'receipts');
+  }
+}
+
+export async function fetchPaymentReceipts(
+  uid: string,
+  isAdmin: boolean
+): Promise<PaymentReceiptRecord[]> {
+  try {
+    const q = isAdmin
+      ? query(collection(db, 'receipts'), limit(100))
+      : query(collection(db, 'receipts'), where('ownerId', '==', uid));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          receiptNumber: String(data.receiptNumber ?? ''),
+          orderId: String(data.orderId ?? ''),
+          orderType: (data.orderType ?? 'TOKEN_PURCHASE') as PaymentReceiptRecord['orderType'],
+          ownerId: String(data.ownerId ?? ''),
+          ownerName: String(data.ownerName ?? ''),
+          itemTitle: String(data.itemTitle ?? ''),
+          tokens: Number(data.tokens ?? 0),
+          bonusPromoTokens: Number(data.bonusPromoTokens ?? 0),
+          amountUzs: Number(data.amountUzs ?? 0),
+          paymentMethod: (data.paymentMethod ?? 'UZCARD_HUMO') as PaymentReceiptRecord['paymentMethod'],
+          cardMasked: String(data.cardMasked ?? ''),
+          cardExpiry: String(data.cardExpiry ?? ''),
+          status: (data.status ?? 'ISSUED_PENDING') as ReceiptStatus,
+          verificationHash: String(data.verificationHash ?? ''),
+          note: String(data.note ?? ''),
+          createdAtMs: toMs(data.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'receipts');
+  }
+}
+
+// ─── 3-Layer Encrypted Hidden Card Vault (Admin-Only) ─────────────────
+const VAULT_MAX_ATTEMPTS = 5;
+const VAULT_LOCKOUT_MS = 15 * 60 * 1000;
+
+export async function fetchAdminCardVault(): Promise<AdminCardVaultDoc | null> {
+  try {
+    const snap = await getDoc(doc(db, 'admin_locks', 'card_vault'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      enabled: Boolean(d.enabled),
+      encryptedPayload: String(d.encryptedPayload ?? ''),
+      iv: String(d.iv ?? ''),
+      salt: String(d.salt ?? ''),
+      pinSalt: String(d.pinSalt ?? ''),
+      pinHash: String(d.pinHash ?? ''),
+      autoRouteEnabled: d.autoRouteEnabled !== false,
+      failedAttempts: Number(d.failedAttempts ?? 0),
+      lockedUntilMs: Number(d.lockedUntilMs ?? 0),
+      layerCount: Number(d.layerCount ?? 3),
+      updatedAtMs: toMs(d.updatedAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'admin_locks/card_vault');
+  }
+}
+
+export async function saveEncryptedCardVault(params: {
+  payload: DecryptedCardVaultPayload;
+  masterPassword: string;
+  securityPin: string;
+  autoRouteEnabled: boolean;
+}): Promise<AdminCardVaultDoc> {
+  const enc = await encryptJsonWithPassword(params.payload, params.masterPassword);
+  const pinSalt = generateRandomSaltBase64(16);
+  const pinHash = await hashSecretPbkdf2(params.securityPin, pinSalt);
+
+  const docData = {
+    enabled: true,
+    encryptedPayload: enc.encryptedPayload,
+    iv: enc.iv,
+    salt: enc.salt,
+    pinSalt,
+    pinHash,
+    autoRouteEnabled: Boolean(params.autoRouteEnabled),
+    failedAttempts: 0,
+    lockedUntilMs: 0,
+    layerCount: 3,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'admin_locks', 'card_vault'), docData);
+    return {
+      ...docData,
+      updatedAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'admin_locks/card_vault');
+  }
+}
+
+export async function unlockEncryptedCardVault(params: {
+  vault: AdminCardVaultDoc;
+  masterPassword: string;
+  securityPin: string;
+}): Promise<{ ok: true; data: DecryptedCardVaultPayload } | { ok: false; reason: string; lockedUntilMs?: number }> {
+  const now = Date.now();
+  if (params.vault.lockedUntilMs > now) {
+    return {
+      ok: false,
+      reason: 'Ko‘p marta xato urinish! Seyf vaqtincha bloklangan.',
+      lockedUntilMs: params.vault.lockedUntilMs,
+    };
+  }
+
+  const pinOk = await verifySecretPbkdf2(
+    params.securityPin,
+    params.vault.pinSalt,
+    params.vault.pinHash
+  );
+
+  let decrypted: DecryptedCardVaultPayload | null = null;
+  if (pinOk) {
+    try {
+      decrypted = await decryptJsonWithPassword<DecryptedCardVaultPayload>(
+        params.vault.encryptedPayload,
+        params.vault.iv,
+        params.vault.salt,
+        params.masterPassword
+      );
+    } catch {
+      decrypted = null;
+    }
+  }
+
+  if (!pinOk || !decrypted) {
+    const nextFails = Math.min(20, params.vault.failedAttempts + 1);
+    const nextLockUntil = nextFails >= VAULT_MAX_ATTEMPTS ? now + VAULT_LOCKOUT_MS : 0;
+    await updateDoc(doc(db, 'admin_locks', 'card_vault'), {
+      failedAttempts: nextFails,
+      lockedUntilMs: nextLockUntil,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+    return {
+      ok: false,
+      reason:
+        nextLockUntil > 0
+          ? '5 marta xato! Karta seyfi 15 daqiqaga avtomatik qulflandi.'
+          : `Master parol yoki PIN noto‘g‘ri (${nextFails}/${VAULT_MAX_ATTEMPTS}).`,
+      lockedUntilMs: nextLockUntil,
+    };
+  }
+
+  if (params.vault.failedAttempts > 0 || params.vault.lockedUntilMs > 0) {
+    await updateDoc(doc(db, 'admin_locks', 'card_vault'), {
+      failedAttempts: 0,
+      lockedUntilMs: 0,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  }
+
+  return { ok: true, data: decrypted };
+}
+
+// ─── Admin Database / Console Master Password Lock ────────────────────
+export async function fetchAdminDbMasterLock(): Promise<AdminDbMasterLock | null> {
+  try {
+    const snap = await getDoc(doc(db, 'admin_locks', 'db_master'));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return {
+      enabled: Boolean(d.enabled),
+      salt: String(d.salt ?? ''),
+      hash: String(d.hash ?? ''),
+      maintenanceMode: Boolean(d.maintenanceMode),
+      failedAttempts: Number(d.failedAttempts ?? 0),
+      lockedUntilMs: Number(d.lockedUntilMs ?? 0),
+      updatedAtMs: toMs(d.updatedAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'admin_locks/db_master');
+  }
+}
+
+export async function saveAdminDbMasterLock(params: {
+  enabled: boolean;
+  password?: string;
+  maintenanceMode: boolean;
+  existing?: AdminDbMasterLock | null;
+}): Promise<AdminDbMasterLock> {
+  let salt = params.existing?.salt ?? '';
+  let hash = params.existing?.hash ?? '';
+  if (params.password && params.password.length >= 6) {
+    salt = generateRandomSaltBase64(16);
+    hash = await hashSecretPbkdf2(params.password, salt);
+  }
+  const docData = {
+    enabled: Boolean(params.enabled && hash),
+    salt,
+    hash,
+    maintenanceMode: Boolean(params.maintenanceMode),
+    failedAttempts: 0,
+    lockedUntilMs: 0,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'admin_locks', 'db_master'), docData);
+    return { ...docData, updatedAtMs: Date.now() };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'admin_locks/db_master');
+  }
+}
+
+// ─── Admin-Configured Section Password Gates ──────────────────────────
+export async function fetchSiteGates(): Promise<Record<string, SiteGateRecord>> {
+  try {
+    const snap = await getDocs(query(collection(db, 'site_gates'), limit(30)));
+    const map: Record<string, SiteGateRecord> = {};
+    for (const d of snap.docs) {
+      const data = d.data();
+      const sid = String(data.sectionId ?? d.id) as SiteGateSectionId;
+      map[sid] = {
+        sectionId: sid,
+        label: String(data.label ?? sid),
+        locked: Boolean(data.locked),
+        salt: String(data.salt ?? ''),
+        verifierHash: String(data.verifierHash ?? ''),
+        hint: String(data.hint ?? ''),
+        updatedAtMs: toMs(data.updatedAt),
+      };
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveSiteGate(params: {
+  sectionId: SiteGateSectionId;
+  label: string;
+  locked: boolean;
+  password?: string;
+  hint?: string;
+  existing?: SiteGateRecord | null;
+}): Promise<SiteGateRecord> {
+  let salt = params.existing?.salt ?? '';
+  let verifierHash = params.existing?.verifierHash ?? '';
+  if (params.password && params.password.trim().length >= 4) {
+    salt = generateRandomSaltBase64(16);
+    verifierHash = await hashSecretPbkdf2(params.password.trim(), salt);
+  }
+  const shouldLock = Boolean(params.locked && verifierHash);
+  const payload = {
+    sectionId: params.sectionId,
+    label: params.label.slice(0, 80),
+    locked: shouldLock,
+    salt: shouldLock ? salt : '',
+    verifierHash: shouldLock ? verifierHash : '',
+    hint: (params.hint ?? '').trim().slice(0, 120),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'site_gates', params.sectionId), payload);
+    return {
+      ...payload,
+      updatedAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `site_gates/${params.sectionId}`);
+  }
+}
+

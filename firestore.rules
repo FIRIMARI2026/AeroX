@@ -412,6 +412,192 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Strictly admin-only hidden payout card settings (never exposed to public/users)
+    match /admin_settings/{settingId} {
+      allow read: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() &&
+        request.resource.data.keys().hasAll(['receiverName', 'cardLast4', 'cardMasked', 'cardExpiry', 'autoRouteEnabled', 'updatedAt']) &&
+        request.resource.data.keys().hasOnly([
+          'receiverName', 'bankName', 'cardLast4', 'cardMasked', 'cardExpiry',
+          'autoRouteEnabled', 'clickMerchantId', 'paymeMerchantId', 'updatedAt'
+        ]) &&
+        isBoundedString(request.resource.data.receiverName, 1, 80) &&
+        isOptionalString(request.resource.data.bankName, 60) &&
+        request.resource.data.cardLast4 is string && request.resource.data.cardLast4.matches('^[0-9]{4}$') &&
+        isBoundedString(request.resource.data.cardMasked, 4, 32) &&
+        request.resource.data.cardExpiry is string && request.resource.data.cardExpiry.matches('^(0[1-9]|1[0-2])/[0-9]{2}$') &&
+        request.resource.data.autoRouteEnabled is bool &&
+        isOptionalString(request.resource.data.clickMerchantId, 64) &&
+        isOptionalString(request.resource.data.paymeMerchantId, 64) &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // Public token purchase catalog packages (admin writes only)
+    match /token_packages/{pkgId} {
+      allow read: if true;
+      allow create, update: if isValidId(pkgId) && isAdmin() &&
+        request.resource.data.keys().hasAll(['name', 'tokens', 'bonusPromoTokens', 'priceUzs', 'enabled', 'createdAt', 'updatedAt']) &&
+        request.resource.data.keys().hasOnly(['name', 'tokens', 'bonusPromoTokens', 'priceUzs', 'description', 'popular', 'enabled', 'createdAt', 'updatedAt']) &&
+        isBoundedString(request.resource.data.name, 2, 80) &&
+        request.resource.data.tokens is int && request.resource.data.tokens >= 1 && request.resource.data.tokens <= 500000 &&
+        isNonNegInt(request.resource.data.bonusPromoTokens, 50000) &&
+        request.resource.data.priceUzs is int && request.resource.data.priceUzs >= 1000 && request.resource.data.priceUzs <= 1000000000 &&
+        isOptionalString(request.resource.data.description, 240) &&
+        (request.resource.data.popular == null || request.resource.data.popular is bool) &&
+        request.resource.data.enabled is bool &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // Persistent token purchase orders routed to hidden admin card
+    match /payment_orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(orderId) && isSignedIn() &&
+        request.resource.data.keys().hasAll([
+          'ownerId', 'ownerName', 'packageName', 'tokens', 'amountUzs',
+          'method', 'routedToAdminCard', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'ownerId', 'ownerName', 'packageId', 'packageName', 'tokens', 'bonusPromoTokens',
+          'amountUzs', 'method', 'payerCardMasked', 'payerCardExpiry', 'referenceNote',
+          'routedToAdminCard', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.ownerId == request.auth.uid &&
+        isBoundedString(request.resource.data.ownerName, 1, 80) &&
+        isOptionalString(request.resource.data.packageId, 80) &&
+        isBoundedString(request.resource.data.packageName, 1, 100) &&
+        request.resource.data.tokens is int && request.resource.data.tokens >= 1 && request.resource.data.tokens <= 500000 &&
+        (request.resource.data.bonusPromoTokens == null || isNonNegInt(request.resource.data.bonusPromoTokens, 50000)) &&
+        request.resource.data.amountUzs is int && request.resource.data.amountUzs >= 1000 && request.resource.data.amountUzs <= 1000000000 &&
+        request.resource.data.method in ['PAYME', 'CLICK', 'UZCARD_HUMO', 'STRIPE'] &&
+        isOptionalString(request.resource.data.payerCardMasked, 32) &&
+        isOptionalString(request.resource.data.payerCardExpiry, 10) &&
+        isOptionalString(request.resource.data.referenceNote, 200) &&
+        request.resource.data.routedToAdminCard == true &&
+        request.resource.data.status == 'PENDING' &&
+        isOptionalString(request.resource.data.adminNote, 240) &&
+        isValidTimestamp(request.resource.data.createdAt) &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow update: if isValidId(orderId) && isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']) &&
+        request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isOptionalString(request.resource.data.adminNote, 240) &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // Withdrawal requests storing ONLY masked card number + expiry MM/YY (no full PAN or CVV)
+    match /payout_requests/{reqId} {
+      allow get: if isValidId(reqId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(reqId) && isSignedIn() &&
+        request.resource.data.keys().hasAll([
+          'ownerId', 'ownerName', 'amountTokens', 'amountUzs',
+          'cardMasked', 'cardLast4', 'cardExpiry', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'ownerId', 'ownerName', 'amountTokens', 'amountUzs',
+          'cardMasked', 'cardLast4', 'cardExpiry', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        request.resource.data.ownerId == request.auth.uid &&
+        isBoundedString(request.resource.data.ownerName, 1, 80) &&
+        request.resource.data.amountTokens is int && request.resource.data.amountTokens >= 1000 && request.resource.data.amountTokens <= 500000 &&
+        request.resource.data.amountUzs is int && request.resource.data.amountUzs >= 1000000 && request.resource.data.amountUzs <= 1000000000 &&
+        isBoundedString(request.resource.data.cardMasked, 8, 32) &&
+        request.resource.data.cardLast4 is string && request.resource.data.cardLast4.matches('^[0-9]{4}$') &&
+        request.resource.data.cardExpiry is string && request.resource.data.cardExpiry.matches('^(0[1-9]|1[0-2])/[0-9]{2}$') &&
+        request.resource.data.status == 'PENDING' &&
+        isOptionalString(request.resource.data.adminNote, 240) &&
+        isValidTimestamp(request.resource.data.createdAt) &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow update: if isValidId(reqId) && isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']) &&
+        request.resource.data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isOptionalString(request.resource.data.adminNote, 240) &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // Strictly admin-only multi-layer card vault & database password lock
+    match /admin_locks/{lockId} {
+      allow read: if isAdmin();
+      allow create, update: if isValidId(lockId) && isAdmin() &&
+        request.resource.data.keys().hasAll(['enabled', 'updatedAt']) &&
+        request.resource.data.keys().hasOnly([
+          'enabled', 'encryptedPayload', 'iv', 'salt', 'hash',
+          'pinSalt', 'pinHash', 'autoRouteEnabled', 'maintenanceMode',
+          'failedAttempts', 'lockedUntilMs', 'layerCount', 'updatedAt'
+        ]) &&
+        request.resource.data.enabled is bool &&
+        isOptionalString(request.resource.data.encryptedPayload, 16000) &&
+        isOptionalString(request.resource.data.iv, 128) &&
+        isOptionalString(request.resource.data.salt, 128) &&
+        isOptionalString(request.resource.data.hash, 256) &&
+        isOptionalString(request.resource.data.pinSalt, 128) &&
+        isOptionalString(request.resource.data.pinHash, 256) &&
+        (request.resource.data.autoRouteEnabled == null || request.resource.data.autoRouteEnabled is bool) &&
+        (request.resource.data.maintenanceMode == null || request.resource.data.maintenanceMode is bool) &&
+        (request.resource.data.failedAttempts == null || isNonNegInt(request.resource.data.failedAttempts, 20)) &&
+        (request.resource.data.lockedUntilMs == null || isNonNegInt(request.resource.data.lockedUntilMs, 9999999999999)) &&
+        (request.resource.data.layerCount == null || isNonNegInt(request.resource.data.layerCount, 5)) &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // Admin-configured section access gates (salted PBKDF2 hash only, no plaintext passwords)
+    match /site_gates/{sectionId} {
+      allow read: if true;
+      allow create, update: if isValidId(sectionId) && isAdmin() &&
+        request.resource.data.keys().hasAll(['sectionId', 'label', 'locked', 'updatedAt']) &&
+        request.resource.data.keys().hasOnly(['sectionId', 'label', 'locked', 'salt', 'verifierHash', 'hint', 'updatedAt']) &&
+        request.resource.data.sectionId == sectionId &&
+        isBoundedString(request.resource.data.label, 1, 80) &&
+        request.resource.data.locked is bool &&
+        isOptionalString(request.resource.data.salt, 128) &&
+        isOptionalString(request.resource.data.verifierHash, 256) &&
+        isOptionalString(request.resource.data.hint, 120) &&
+        isValidTimestamp(request.resource.data.updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // Append-only immutable payment receipts (chek) with SHA-256 checksum
+    match /receipts/{receiptId} {
+      allow get: if isValidId(receiptId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(receiptId) && isSignedIn() &&
+        request.resource.data.keys().hasAll([
+          'receiptNumber', 'orderId', 'orderType', 'ownerId', 'ownerName',
+          'itemTitle', 'tokens', 'amountUzs', 'paymentMethod', 'status',
+          'verificationHash', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'receiptNumber', 'orderId', 'orderType', 'ownerId', 'ownerName',
+          'itemTitle', 'tokens', 'bonusPromoTokens', 'amountUzs', 'paymentMethod',
+          'cardMasked', 'cardExpiry', 'status', 'verificationHash', 'note', 'createdAt'
+        ]) &&
+        (request.resource.data.ownerId == request.auth.uid || isAdmin()) &&
+        request.resource.data.receiptNumber is string &&
+        request.resource.data.receiptNumber.matches('^AX-[0-9]{4}-[A-Z0-9]{6,10}$') &&
+        isBoundedString(request.resource.data.orderId, 1, 128) &&
+        request.resource.data.orderType in ['TOKEN_PURCHASE', 'CARD_WITHDRAW', 'CUSTOM_ORDER'] &&
+        isBoundedString(request.resource.data.ownerName, 1, 80) &&
+        isBoundedString(request.resource.data.itemTitle, 1, 140) &&
+        isNonNegInt(request.resource.data.tokens, 500000) &&
+        (request.resource.data.bonusPromoTokens == null || isNonNegInt(request.resource.data.bonusPromoTokens, 50000)) &&
+        isNonNegInt(request.resource.data.amountUzs, 2000000000) &&
+        request.resource.data.paymentMethod in ['UZCARD_HUMO', 'CLICK', 'PAYME', 'STRIPE', 'CARD_PAYOUT'] &&
+        isOptionalString(request.resource.data.cardMasked, 32) &&
+        isOptionalString(request.resource.data.cardExpiry, 10) &&
+        request.resource.data.status in ['ISSUED_PENDING', 'PAID_CONFIRMED', 'PAYOUT_REQUESTED', 'PAYOUT_COMPLETED', 'REJECTED'] &&
+        isBoundedString(request.resource.data.verificationHash, 16, 128) &&
+        isOptionalString(request.resource.data.note, 240) &&
+        isValidTimestamp(request.resource.data.createdAt);
+      allow update: if false;
+      allow delete: if false;
+    }
+
     // Global default deny
     match /{document=**} {
       allow read, write: if false;

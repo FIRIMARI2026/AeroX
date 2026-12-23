@@ -122,41 +122,40 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-[#111114] border border-[#27272A] rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border border-amber-200/80 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 text-xs font-medium text-violet-400">
+          <div className="inline-flex items-center gap-2 text-xs font-bold text-amber-700">
             <Swords className="w-4 h-4" />
             Gamification & Social
           </div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-zinc-100">
-            AI Duel Arena & TOP-5 Ligalar
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+            AI Duel Arena & Haftalik TOP-5 Liga
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-400">
+          <p className="text-xs sm:text-sm text-slate-600">
             2 foydalanuvchi bitta vazifada bellashadi. Mukofot: XP, nishonlar va promo_tokens (balansdan alohida).
           </p>
         </div>
 
         {account ? (
           <div className="grid grid-cols-3 gap-2.5 shrink-0">
-            <div className="px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] text-center">
-              <div className="text-[10px] text-zinc-500">XP</div>
-              <div className="text-sm font-mono font-bold text-indigo-300 tabular-nums">
+            <div className="px-3 py-2 rounded-xl bg-white border border-blue-200 text-center shadow-xs">
+              <div className="text-[10px] font-medium text-slate-500">XP</div>
+              <div className="text-sm font-mono font-bold text-blue-700 tabular-nums">
                 {formatNum(account.xp)}
               </div>
             </div>
-            <div className="px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] text-center">
-              <div className="text-[10px] text-zinc-500 flex items-center justify-center gap-1">
-                <Flame className="w-3 h-3 text-amber-400" />
+            <div className="px-3 py-2 rounded-xl bg-white border border-amber-200 text-center shadow-xs">
+              <div className="text-[10px] font-medium text-slate-500 flex items-center justify-center gap-1">
+                <Flame className="w-3 h-3 text-amber-500" />
                 Streak
               </div>
-              <div className="text-sm font-mono font-bold text-amber-300 tabular-nums">
+              <div className="text-sm font-mono font-bold text-amber-600 tabular-nums">
                 {account.streak}k
               </div>
             </div>
-            <div className="px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] text-center">
-              <div className="text-[10px] text-zinc-500">G‘alaba</div>
-              <div className="text-sm font-mono font-bold text-emerald-300 tabular-nums">
+            <div className="px-3 py-2 rounded-xl bg-white border border-emerald-200 text-center shadow-xs">
+              <div className="text-[10px] font-medium text-slate-500">G‘alaba</div>
+              <div className="text-sm font-mono font-bold text-emerald-700 tabular-nums">
                 {account.duelWins}
               </div>
             </div>
@@ -165,7 +164,7 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
           <button
             type="button"
             onClick={onOpenAuth}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 rounded-xl cursor-pointer shrink-0"
           >
             <Lock className="w-3.5 h-3.5" />
             Qatnashish uchun kirish
@@ -173,10 +172,9 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
         )}
       </div>
 
-      {/* Badges */}
       {account && account.badges.length > 0 && (
         <div className="flex items-center gap-2 flex-wrap">
-          <Award className="w-4 h-4 text-zinc-500" />
+          <Award className="w-4 h-4 text-slate-500" />
           {account.badges.map((bid) => {
             const spec = BADGE_SPECS[bid];
             if (!spec) return null;
@@ -184,7 +182,7 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
             return (
               <span
                 key={bid}
-                className={`text-[11px] font-medium px-2.5 py-1 rounded-lg border ${spec.color}`}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 shadow-xs"
               >
                 {label}
               </span>
@@ -194,27 +192,26 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
       )}
 
       {message && (
-        <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
           {message}
         </div>
       )}
       {error && (
-        <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+        <div className="flex items-center gap-2 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+          <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left: Create & List Duels */}
         <div className="lg:col-span-8 space-y-5">
           <form
             onSubmit={handleCreateDuel}
-            className="bg-[#111114] border border-[#27272A] rounded-2xl p-4 sm:p-5 space-y-3"
+            className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs"
           >
-            <h2 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
-              <Plus className="w-4 h-4 text-indigo-400" />
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Plus className="w-4 h-4 text-blue-600" />
               Yangi AI Duel ochish
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -224,12 +221,12 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="Vazifa / mavzu (masalan: SaaS landing prompt)"
-                className="sm:col-span-2 px-3 py-2 text-sm bg-[#09090B] border border-[#27272A] rounded-xl text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500"
+                className="sm:col-span-2 px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="px-3 py-2 text-sm bg-[#09090B] border border-[#27272A] rounded-xl text-zinc-200 focus:outline-none focus:border-indigo-500"
+                className="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:border-blue-500"
               >
                 {DUEL_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -244,16 +241,16 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
               value={entry}
               onChange={(e) => setEntry(e.target.value)}
               placeholder="O‘zingizning prompt yoki yechim javobingizni kiriting..."
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#09090B] border border-[#27272A] rounded-xl text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500"
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             />
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono text-zinc-500">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[11px] font-mono text-slate-500">
                 Mukofot: +50 XP · +15 promo_tokens
               </span>
               <button
                 type="submit"
                 disabled={creating}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl disabled:opacity-50 cursor-pointer"
               >
                 {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Duel e’lon qilish
@@ -261,12 +258,11 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
             </div>
           </form>
 
-          {/* Duels List */}
           <div className="space-y-3">
             {loading ? (
-              <div className="p-8 text-center text-xs text-zinc-500">Yuklanmoqda...</div>
+              <div className="p-8 text-center text-xs text-slate-500">Yuklanmoqda...</div>
             ) : duels.length === 0 ? (
-              <div className="p-8 bg-[#111114] border border-[#27272A] rounded-2xl text-center text-xs text-zinc-500">
+              <div className="p-8 bg-white border border-slate-200 rounded-2xl text-center text-xs text-slate-500">
                 Hozircha faol duellar yo‘q. Birinchi bo‘lib duel oching!
               </div>
             ) : (
@@ -275,28 +271,28 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
                 return (
                   <div
                     key={d.id}
-                    className="bg-[#111114] border border-[#27272A] rounded-2xl p-4 space-y-3"
+                    className="bg-white border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-xs"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-violet-500/10 border border-violet-500/25 text-violet-300">
+                          <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700">
                             {d.category}
                           </span>
                           <span
-                            className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                            className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded border ${
                               d.status === 'OPEN'
-                                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                                 : d.status === 'COMPLETED'
-                                  ? 'bg-zinc-800 border-zinc-700 text-zinc-300'
-                                  : 'bg-amber-500/10 border-amber-500/25 text-amber-300'
+                                  ? 'bg-slate-100 border-slate-200 text-slate-600'
+                                  : 'bg-amber-50 border-amber-200 text-amber-700'
                             }`}
                           >
                             {d.status}
                           </span>
                         </div>
-                        <h3 className="text-sm font-semibold text-zinc-100">{d.topic}</h3>
-                        <p className="text-xs text-zinc-500">
+                        <h3 className="text-sm font-bold text-slate-900">{d.topic}</h3>
+                        <p className="text-xs text-slate-500">
                           {d.creatorName} vs {d.opponentName || 'Raqib kutilmoqda...'} · +{d.rewardXp} XP · +{d.rewardPromoTokens} promo_tokens
                         </p>
                       </div>
@@ -304,7 +300,7 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
                         <button
                           type="button"
                           onClick={() => (account ? setActiveJoinId(d.id) : onOpenAuth())}
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-violet-600 hover:bg-violet-500 rounded-lg shrink-0 cursor-pointer"
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 rounded-lg shrink-0 cursor-pointer"
                         >
                           Bellashish
                         </button>
@@ -313,41 +309,41 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
 
                     {d.status === 'COMPLETED' && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                        <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
-                          <div className="text-[10px] font-mono text-zinc-500 mb-1">
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="text-[10px] font-mono text-slate-500 mb-1">
                             {d.creatorName}{' '}
                             {d.winnerId === d.creatorId && (
-                              <span className="text-emerald-400">★ G‘olib</span>
+                              <span className="text-emerald-700 font-bold">★ G‘olib</span>
                             )}
                           </div>
-                          <p className="text-zinc-300 line-clamp-3">{d.creatorEntry}</p>
+                          <p className="text-slate-700 line-clamp-3">{d.creatorEntry}</p>
                         </div>
-                        <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A]">
-                          <div className="text-[10px] font-mono text-zinc-500 mb-1">
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="text-[10px] font-mono text-slate-500 mb-1">
                             {d.opponentName}{' '}
                             {d.winnerId === d.opponentId && (
-                              <span className="text-emerald-400">★ G‘olib</span>
+                              <span className="text-emerald-700 font-bold">★ G‘olib</span>
                             )}
                           </div>
-                          <p className="text-zinc-300 line-clamp-3">{d.opponentEntry}</p>
+                          <p className="text-slate-700 line-clamp-3">{d.opponentEntry}</p>
                         </div>
                       </div>
                     )}
 
                     {activeJoinId === d.id && (
-                      <div className="space-y-2 pt-2 border-t border-[#27272A]">
+                      <div className="space-y-2 pt-2 border-t border-slate-200">
                         <textarea
                           rows={3}
                           value={joinEntry}
                           onChange={(e) => setJoinEntry(e.target.value)}
                           placeholder="Raqibingizdan yaxshiroq yechim yoki prompt yozing..."
-                          className="w-full px-3 py-2 text-xs bg-[#09090B] border border-[#27272A] rounded-xl text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-violet-500"
+                          className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-500"
                         />
                         <div className="flex justify-end gap-2">
                           <button
                             type="button"
                             onClick={() => setActiveJoinId(null)}
-                            className="px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                            className="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
                           >
                             Bekor qilish
                           </button>
@@ -355,7 +351,7 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
                             type="button"
                             disabled={joining}
                             onClick={() => handleJoinSubmit(d)}
-                            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg disabled:opacity-50 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50 cursor-pointer"
                           >
                             {joining && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                             Yuborish va yakunlash
@@ -370,16 +366,15 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
           </div>
         </div>
 
-        {/* Right: Weekly TOP-5 League */}
         <div className="lg:col-span-4">
-          <div className="bg-[#111114] border border-[#27272A] rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xs">
             <div className="flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-amber-400" />
-              <h2 className="text-sm font-semibold text-zinc-100">Haftalik TOP-5 Liga</h2>
+              <Trophy className="w-4 h-4 text-amber-500" />
+              <h2 className="text-sm font-bold text-slate-900">Haftalik TOP-5 Liga</h2>
             </div>
 
             {leaders.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-4 text-center">
+              <p className="text-xs text-slate-500 py-4 text-center">
                 Hozircha reyting bo‘sh. Birinchi bo‘lib kiring!
               </p>
             ) : (
@@ -387,26 +382,26 @@ export function DuelArenaView({ account, onAccountUpdate, onOpenAuth }: DuelAren
                 {leaders.map((p, idx) => (
                   <div
                     key={p.uid}
-                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#09090B] border border-[#27272A]"
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-gradient-to-r from-slate-50 to-blue-50/40 border border-slate-200/80"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-mono font-bold shrink-0 ${
                           idx === 0
-                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                            : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
+                            ? 'bg-amber-100 text-amber-700 border border-amber-300'
+                            : 'bg-white text-slate-600 border border-slate-200'
                         }`}
                       >
                         {idx + 1}
                       </span>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-zinc-100 truncate">{p.name}</p>
-                        <p className="text-[10px] font-mono text-zinc-500">
+                        <p className="text-xs font-bold text-slate-900 truncate">{p.name}</p>
+                        <p className="text-[10px] font-mono text-slate-500">
                           {p.tier} · {p.streak}k streak
                         </p>
                       </div>
                     </div>
-                    <span className="text-xs font-mono font-bold text-indigo-300 tabular-nums shrink-0">
+                    <span className="text-xs font-mono font-bold text-blue-700 tabular-nums shrink-0">
                       {formatNum(p.xp)} XP
                     </span>
                   </div>

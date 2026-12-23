@@ -31,6 +31,7 @@ import {
   type PaymentOrder,
   type PaymentSettings,
 } from './src/shared/catalog.ts';
+import { validateRealCard } from './src/shared/cardValidation.ts';
 
 dotenv.config();
 
@@ -2618,6 +2619,154 @@ app.post('/api/studio/run', async (req: Request, res: Response) => {
     const parsed = parseApiError(err);
     res.status(parsed.status).json({ error: parsed.message });
   }
+});
+
+// Strict server-side card check (Luhn + BIN network + dummy block + active expiry).
+// Never logs or returns full 16-digit PANs or CVVs.
+app.post('/api/payments/verify-card', (req: Request, res: Response) => {
+  const rawNumber = String(req.body?.card_number ?? '');
+  const expiry = String(req.body?.expiry ?? '');
+  const result = validateRealCard(rawNumber, expiry);
+
+  if (!result.valid) {
+    res.status(400).json({
+      ...result,
+      error: result.error || 'Bunday karta topilmadi!',
+    });
+    return;
+  }
+
+  res.json({
+    ...result,
+    gateways: {
+      payme: Boolean(process.env.PAYME_MERCHANT_ID && process.env.PAYME_KEY),
+      click: Boolean(
+        process.env.CLICK_MERCHANT_ID &&
+          process.env.CLICK_SERVICE_ID &&
+          process.env.CLICK_SECRET_KEY
+      ),
+      stripe: Boolean(process.env.STRIPE_SECRET_KEY),
+    },
+  });
+});
+
+// Real payment gateway initiation bridge (fail-closed when merchant keys are absent).
+app.post('/api/payments/charge', async (req: Request, res: Response) => {
+  const rawNumber = String(req.body?.card_number ?? '');
+  const expiry = String(req.body?.expiry ?? '');
+  const method = String(req.body?.method ?? 'UZCARD_HUMO').toUpperCase();
+  const amountUzs = Math.round(Number(req.body?.amount_uzs ?? 0));
+  const orderRef = String(req.body?.order_ref ?? `AX-${Date.now()}`).slice(0, 64);
+
+  const card = validateRealCard(rawNumber, expiry);
+  if (!card.valid) {
+    res.status(400).json({
+      ok: false,
+      code: 'CARD_NOT_FOUND',
+      error: card.error || 'Bunday karta topilmadi!',
+    });
+    return;
+  }
+
+  if (!Number.isFinite(amountUzs) || amountUzs < 1000 || amountUzs > 1_000_000_000) {
+    res.status(400).json({ ok: false, error: 'Noto‘g‘ri to‘lov summasi.' });
+    return;
+  }
+
+  const paymeReady = Boolean(process.env.PAYME_MERCHANT_ID && process.env.PAYME_KEY);
+  const clickReady = Boolean(
+    process.env.CLICK_MERCHANT_ID &&
+      process.env.CLICK_SERVICE_ID &&
+      process.env.CLICK_SECRET_KEY
+  );
+  const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+  const stripeReady = Boolean(stripeKey && stripeKey.startsWith('sk_'));
+
+  // Real Payme checkout URL if merchant credentials are configured
+  if (method === 'PAYME' && paymeReady) {
+    const merchantId = process.env.PAYME_MERCHANT_ID!;
+    const amountTiyin = amountUzs * 100;
+    const payload = Buffer.from(
+      `m=${merchantId};ac.order_id=${orderRef};a=${amountTiyin}`
+    ).toString('base64');
+    res.json({
+      ok: true,
+      mode: 'LIVE_REDIRECT',
+      gateway: 'PAYME',
+      checkoutUrl: `https://checkout.paycom.uz/${payload}`,
+      card,
+    });
+    return;
+  }
+
+  // Real Click checkout URL if merchant credentials are configured
+  if (method === 'CLICK' && clickReady) {
+    const url = new URL('https://my.click.uz/services/pay');
+    url.searchParams.set('service_id', process.env.CLICK_SERVICE_ID!);
+    url.searchParams.set('merchant_id', process.env.CLICK_MERCHANT_ID!);
+    url.searchParams.set('amount', String(amountUzs));
+    url.searchParams.set('transaction_param', orderRef);
+    res.json({
+      ok: true,
+      mode: 'LIVE_REDIRECT',
+      gateway: 'CLICK',
+      checkoutUrl: url.toString(),
+      card,
+    });
+    return;
+  }
+
+  // Real Stripe PaymentIntent creation if secret key is configured
+  if (method === 'STRIPE' && stripeReady) {
+    try {
+      const usdToUzs = Number(process.env.USD_TO_UZS || USD_TO_UZS_DEFAULT);
+      const amountUsdCents = Math.max(50, Math.round((amountUzs / usdToUzs) * 100));
+      const body = new URLSearchParams({
+        amount: String(amountUsdCents),
+        currency: 'usd',
+        'metadata[order_ref]': orderRef,
+        'metadata[amount_uzs]': String(amountUzs),
+      });
+      const resp = await fetch('https://api.stripe.com/v1/payment_intents', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: body.toString(),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        res.status(502).json({
+          ok: false,
+          error: data?.error?.message || 'Stripe to‘lov yaratishda xatolik yuz berdi.',
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        mode: 'LIVE_INTENT',
+        gateway: 'STRIPE',
+        paymentIntentId: String(data.id ?? ''),
+        clientSecret: String(data.client_secret ?? ''),
+        card,
+      });
+      return;
+    } catch {
+      res.status(502).json({ ok: false, error: 'Stripe serveriga ulanib bo‘lmadi.' });
+      return;
+    }
+  }
+
+  // Honest fail-closed response when live bank/merchant keys are not configured yet
+  res.status(503).json({
+    ok: false,
+    code: 'MERCHANT_NOT_CONFIGURED',
+    merchantConfigured: false,
+    card,
+    error:
+      'Kartadan avtomatik real pul yechish uchun serverda litsenziyalangan Payme / Click / Stripe merchant kalitlari sozlanmagan. Karta formati tekshirildi — buyurtmangiz admin tasdig‘i orqali qabul qilinadi.',
+  });
 });
 
 // Payme JSON-RPC webhook (Basic Auth timing-safe check, fail-closed)

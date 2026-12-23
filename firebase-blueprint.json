@@ -195,6 +195,147 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["grantedBy", "createdAt"]
+    },
+    "AdminPayoutSettings": {
+      "title": "Hidden Admin Payout Card Settings",
+      "description": "Strictly admin-only destination card metadata (masked PAN + last4 + expiry MM/YY). Never exposed to users.",
+      "type": "object",
+      "properties": {
+        "receiverName": { "type": "string" },
+        "bankName": { "type": "string" },
+        "cardLast4": { "type": "string", "pattern": "^[0-9]{4}$" },
+        "cardMasked": { "type": "string" },
+        "cardExpiry": { "type": "string", "pattern": "^(0[1-9]|1[0-2])/[0-9]{2}$" },
+        "autoRouteEnabled": { "type": "boolean" },
+        "clickMerchantId": { "type": "string" },
+        "paymeMerchantId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiverName", "cardLast4", "cardMasked", "cardExpiry", "autoRouteEnabled", "updatedAt"]
+    },
+    "TokenCatalogPackage": {
+      "title": "Firestore Token Store Package",
+      "description": "Public token bundle available in the Token Purchase Catalog.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "tokens": { "type": "integer" },
+        "bonusPromoTokens": { "type": "integer" },
+        "priceUzs": { "type": "integer" },
+        "description": { "type": "string" },
+        "popular": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tokens", "bonusPromoTokens", "priceUzs", "enabled", "createdAt", "updatedAt"]
+    },
+    "FirestorePaymentOrder": {
+      "title": "Token Purchase Order",
+      "description": "Persistent token purchase order routed to the hidden admin card.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "packageId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "tokens": { "type": "integer" },
+        "bonusPromoTokens": { "type": "integer" },
+        "amountUzs": { "type": "integer" },
+        "method": { "type": "string", "enum": ["PAYME", "CLICK", "UZCARD_HUMO", "STRIPE"] },
+        "payerCardMasked": { "type": "string" },
+        "payerCardExpiry": { "type": "string" },
+        "referenceNote": { "type": "string" },
+        "routedToAdminCard": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "packageName", "tokens", "amountUzs", "method", "routedToAdminCard", "status", "createdAt", "updatedAt"]
+    },
+    "PayoutRequest": {
+      "title": "Card Withdrawal Request",
+      "description": "Withdrawal request storing ONLY masked card number + expiry MM/YY (no full PAN or CVV).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "amountTokens": { "type": "integer" },
+        "amountUzs": { "type": "integer" },
+        "cardMasked": { "type": "string" },
+        "cardLast4": { "type": "string" },
+        "cardExpiry": { "type": "string", "pattern": "^(0[1-9]|1[0-2])/[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "amountTokens", "amountUzs", "cardMasked", "cardLast4", "cardExpiry", "status", "createdAt", "updatedAt"]
+    },
+    "AdminLockVault": {
+      "title": "Multi-Layer Encrypted Admin Lock & Card Vault",
+      "description": "Strictly admin-only encrypted card vault (AES-256-GCM + PBKDF2 master password + PIN hash + lockout counters) and admin database lock.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "encryptedPayload": { "type": "string" },
+        "iv": { "type": "string" },
+        "salt": { "type": "string" },
+        "hash": { "type": "string" },
+        "pinSalt": { "type": "string" },
+        "pinHash": { "type": "string" },
+        "autoRouteEnabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "failedAttempts": { "type": "integer" },
+        "lockedUntilMs": { "type": "integer" },
+        "layerCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "updatedAt"]
+    },
+    "SiteGate": {
+      "title": "Admin-Configurable Section Password Gate",
+      "description": "Salted PBKDF2-SHA256 access gate configured by admin for individual sections (no plaintext passwords).",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string" },
+        "label": { "type": "string" },
+        "locked": { "type": "boolean" },
+        "salt": { "type": "string" },
+        "verifierHash": { "type": "string" },
+        "hint": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionId", "label", "locked", "updatedAt"]
+    },
+    "PaymentReceipt": {
+      "title": "Immutable Payment Receipt",
+      "description": "Append-only digital payment receipt (chek) with SHA-256 verification hash and masked card details.",
+      "type": "object",
+      "properties": {
+        "receiptNumber": { "type": "string", "pattern": "^AX-[0-9]{4}-[A-Z0-9]{6,10}$" },
+        "orderId": { "type": "string" },
+        "orderType": { "type": "string", "enum": ["TOKEN_PURCHASE", "CARD_WITHDRAW", "CUSTOM_ORDER"] },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "itemTitle": { "type": "string" },
+        "tokens": { "type": "integer" },
+        "bonusPromoTokens": { "type": "integer" },
+        "amountUzs": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["UZCARD_HUMO", "CLICK", "PAYME", "STRIPE", "CARD_PAYOUT"] },
+        "cardMasked": { "type": "string" },
+        "cardExpiry": { "type": "string" },
+        "status": { "type": "string", "enum": ["ISSUED_PENDING", "PAID_CONFIRMED", "PAYOUT_REQUESTED", "PAYOUT_COMPLETED", "REJECTED"] },
+        "verificationHash": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "receiptNumber", "orderId", "orderType", "ownerId", "ownerName",
+        "itemTitle", "tokens", "amountUzs", "paymentMethod", "status",
+        "verificationHash", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -207,6 +348,13 @@
     "/custom_orders/{orderId}": { "schema": { "$ref": "#/entities/CustomOrder" }, "description": "B2B custom AI orders decoupled from token reserve." },
     "/admin_audit_logs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Admin-only immutable reserve audit logs." },
     "/ai_metrics/{metricId}": { "schema": { "$ref": "#/entities/AiMetric" }, "description": "Per-call AI API cost and margin records." },
-    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Admin RBAC marker documents." }
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Admin RBAC marker documents." },
+    "/admin_settings/{settingId}": { "schema": { "$ref": "#/entities/AdminPayoutSettings" }, "description": "Strictly admin-only hidden payout card settings." },
+    "/admin_locks/{lockId}": { "schema": { "$ref": "#/entities/AdminLockVault" }, "description": "Strictly admin-only multi-layer card vault and DB lock." },
+    "/site_gates/{sectionId}": { "schema": { "$ref": "#/entities/SiteGate" }, "description": "Admin-configured password gates for site sections." },
+    "/receipts/{receiptId}": { "schema": { "$ref": "#/entities/PaymentReceipt" }, "description": "Append-only immutable payment receipts with SHA-256 checksum." },
+    "/token_packages/{pkgId}": { "schema": { "$ref": "#/entities/TokenCatalogPackage" }, "description": "Public token store catalog packages." },
+    "/payment_orders/{orderId}": { "schema": { "$ref": "#/entities/FirestorePaymentOrder" }, "description": "Persistent token purchase orders routed to admin card." },
+    "/payout_requests/{reqId}": { "schema": { "$ref": "#/entities/PayoutRequest" }, "description": "Withdrawal requests with masked card + expiry MM/YY." }
   }
 }

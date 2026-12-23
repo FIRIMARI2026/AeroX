@@ -647,3 +647,330 @@ export function computeTierFromXp(xp: number): 'BRONZE' | 'SILVER' | 'GOLD' | 'D
   return 'BRONZE';
 }
 
+// ─── Creation Catalog ("Barcha narsa yaratish katalogi") ─────────────
+export interface CreationCatalogItem {
+  id: string;
+  titleUz: string;
+  category: string;
+  descriptionUz: string;
+  tier: ModelTier;
+  systemInstruction: string;
+  prompt: string;
+  hasHtmlPreview: boolean;
+}
+
+export const CREATION_CATALOG: ReadonlyArray<CreationCatalogItem> = [
+  {
+    id: 'create-website',
+    titleUz: 'Landing / Veb-sayt',
+    category: 'Veb',
+    descriptionUz: 'To‘liq responsive HTML/CSS sayt (Live Preview bilan).',
+    tier: 'HEAVY',
+    hasHtmlPreview: true,
+    systemInstruction:
+      'Siz senior web dizayner va frontend dasturchisiz. To‘liq zamonaviy responsive yakka HTML hujjatini ```html ... ``` bloki ichida qaytaring.',
+    prompt:
+      'Zamonaviy AI startap uchun chiroyli, responsive Landing sahifa yarat (Hero, Xususiyatlar, Narxlar, CTA) — to‘liq ```html fayl ichida.',
+  },
+  {
+    id: 'create-saas-ui',
+    titleUz: 'SaaS Dashboard UI',
+    category: 'UI/UX',
+    descriptionUz: 'Boshqaruv paneli, grafiklar va statistika kartalari.',
+    tier: 'HEAVY',
+    hasHtmlPreview: true,
+    systemInstruction:
+      'Siz UI/UX arxitektorsiz. Interaktiv dashboard interfeysini to‘liq yakka HTML hujjatida ```html ... ``` bloki ichida yarating.',
+    prompt:
+      'Do‘kon sotuvlarini kuzatuvchi zamonaviy Dashboard UI (sidebar, 4 KPI karta, jadval va filtr tugmalari) yarat — ```html ichida.',
+  },
+  {
+    id: 'create-telegram-bot',
+    titleUz: 'Telegram Bot & Arxitektura',
+    category: 'Bot',
+    descriptionUz: 'Sotuv/zakaz bot TZ, handler kodi va DB sxemasi.',
+    tier: 'MEDIUM',
+    hasHtmlPreview: false,
+    systemInstruction:
+      'Siz Node.js/Python Telegram bot arxitektorisiz. Bosqichma-bosqich arxitektura, foydalanuvchi oqimi va tayyor kod namunasini bering.',
+    prompt:
+      'Onlayn do‘kon uchun buyurtma qabul qiluvchi Telegram bot (katalog, savatcha, Click/Payme to‘lov holati va admin xabarnoma) TZ va kod arxitekturasini yoz.',
+  },
+  {
+    id: 'create-brand-kit',
+    titleUz: 'Brend & Logo Konsepsiya',
+    category: 'Dizayn',
+    descriptionUz: 'Nom, slogan, rang palitrasi va SVG logo g‘oyasi.',
+    tier: 'MEDIUM',
+    hasHtmlPreview: true,
+    systemInstruction:
+      'Siz brend-strateg va dizaynersiz. To‘liq brend yo‘riqnomasi va chiroyli SVG logo + rang palitrasini ```html ... ``` preview bilan bering.',
+    prompt:
+      'Yangi fintech/AI loyihasi uchun 3 ta brend nomi, slogan, rang palitrasi va zamonaviy SVG logo namunasini ```html preview ichida yarat.',
+  },
+  {
+    id: 'create-biz-plan',
+    titleUz: 'Biznes Reja & Unit-Iqtisod',
+    category: 'Biznes',
+    descriptionUz: 'UZS/USD da moliyaviy model, marja va break-even.',
+    tier: 'MEDIUM',
+    hasHtmlPreview: false,
+    systemInstruction:
+      'Siz moliyaviy tahlilchisiz. Aniq formulalar, jadvallar va real O‘zbekiston bozori raqamlari (UZS) bilan biznes-reja tuzing.',
+    prompt:
+      'Raqamli xizmatlar platformasi uchun 6 oylik daromad-xarajat rejasi, zararsizlik nuqtasi (break-even) va narx strategiyasini tuz.',
+  },
+  {
+    id: 'create-mobile-app',
+    titleUz: 'Mobil Ilova UX/TZ',
+    category: 'Mobil',
+    descriptionUz: 'Ekranlar ro‘yxati, user flow va texnik spetsifikatsiya.',
+    tier: 'HEAVY',
+    hasHtmlPreview: false,
+    systemInstruction:
+      'Siz mobile product manager siz. Ekranlar arxitekturasi, API endpointlar va MVP muddatini tuzing.',
+    prompt:
+      'Yetkazib berish (delivery) mobil ilovasi uchun MVP texnik topshiriq, 8 ta asosiy ekran va buyurtma holatlari oqimini tuz.',
+  },
+  {
+    id: 'create-smm-pack',
+    titleUz: 'SMM Kontent & Reels',
+    category: 'Marketing',
+    descriptionUz: '30 kunlik reja, hooklar va sotuv ssenariylari.',
+    tier: 'LIGHT',
+    hasHtmlPreview: false,
+    systemInstruction:
+      'Siz yuqori konversiyali SMM kopirayter va video ssenariynavissiz.',
+    prompt:
+      'IT/AI platforma uchun 5 ta kuchli Instagram Reels ssenariysi (3 soniya hook, asosiy qism, kuchli CTA) yozib ber.',
+  },
+  {
+    id: 'create-ielts-essay',
+    titleUz: 'IELTS / Ilmiy Matn',
+    category: 'Ta’lim',
+    descriptionUz: 'Band 7.5+ insho rejasi, grammatika va C1 iboralar.',
+    tier: 'LIGHT',
+    hasHtmlPreview: false,
+    systemInstruction:
+      'Siz IELTS 8.5 eksperti va akademik muharrirsiz.',
+    prompt:
+      'IELTS Writing Task 2 uchun Band 8 darajadagi tuzilma, kuchli argumentlar va 10 ta akademik ibora bilan namuna yoz.',
+  },
+];
+
+// ─── Hidden Payout Card, Token Store & Persistent Cash Turnover Types ──
+export interface AdminPayoutSettings {
+  receiverName: string;
+  bankName: string;
+  cardLast4: string;
+  cardMasked: string;
+  cardExpiry: string;
+  autoRouteEnabled: boolean;
+  clickMerchantId: string;
+  paymeMerchantId: string;
+  updatedAtMs: number;
+}
+
+export interface TokenCatalogPackage {
+  id: string;
+  name: string;
+  tokens: number;
+  bonusPromoTokens: number;
+  priceUzs: number;
+  description: string;
+  popular: boolean;
+  enabled: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type OrderGatewayMethod = 'PAYME' | 'CLICK' | 'UZCARD_HUMO' | 'STRIPE';
+
+export interface FirestorePaymentOrder {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  packageId: string;
+  packageName: string;
+  tokens: number;
+  bonusPromoTokens: number;
+  amountUzs: number;
+  method: OrderGatewayMethod;
+  payerCardMasked: string;
+  payerCardExpiry: string;
+  referenceNote: string;
+  routedToAdminCard: boolean;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  adminNote: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface PayoutRequestRecord {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  amountTokens: number;
+  amountUzs: number;
+  cardMasked: string;
+  cardLast4: string;
+  cardExpiry: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  adminNote: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export const DEFAULT_STORE_PACKAGES: ReadonlyArray<{
+  name: string;
+  tokens: number;
+  bonusPromoTokens: number;
+  priceUzs: number;
+  description: string;
+  popular: boolean;
+}> = [
+  {
+    name: 'Starter',
+    tokens: 50,
+    bonusPromoTokens: 10,
+    priceUzs: 62500,
+    description: 'Studio va tezkor AI modullarni sinash uchun',
+    popular: false,
+  },
+  {
+    name: 'Builder Pro',
+    tokens: 250,
+    bonusPromoTokens: 50,
+    priceUzs: 312500,
+    description: 'Haftalik turnir va faol AI yaratish uchun eng ommabop paket',
+    popular: true,
+  },
+  {
+    name: 'Studio Business',
+    tokens: 1000,
+    bonusPromoTokens: 200,
+    priceUzs: 1250000,
+    description: 'Jamoa va yirik AI loyihalar uchun maksimal zaxira',
+    popular: false,
+  },
+];
+
+export function formatCardDigits(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 16);
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
+export function formatExpiryInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+}
+
+export function isValidCardExpiry(expiry: string): boolean {
+  return /^(0[1-9]|1[0-2])\/[0-9]{2}$/.test(expiry.trim());
+}
+
+export function maskCardNumber(raw: string): { valid: boolean; last4: string; masked: string } {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length !== 16) {
+    return { valid: false, last4: '', masked: '' };
+  }
+  const last4 = digits.slice(-4);
+  return {
+    valid: true,
+    last4,
+    masked: `•••• •••• •••• ${last4}`,
+  };
+}
+
+// ─── Multi-Layer Encrypted Vault, Section Password Gates & Receipts ──
+export interface DecryptedCardVaultPayload {
+  receiverName: string;
+  bankName: string;
+  cardLast4: string;
+  cardMasked: string;
+  cardExpiry: string;
+  clickMerchantId?: string;
+  paymeMerchantId?: string;
+  lockedAtMs: number;
+}
+
+export interface AdminCardVaultDoc {
+  enabled: boolean;
+  encryptedPayload: string;
+  iv: string;
+  salt: string;
+  pinSalt: string;
+  pinHash: string;
+  autoRouteEnabled: boolean;
+  failedAttempts: number;
+  lockedUntilMs: number;
+  layerCount: number;
+  updatedAtMs: number;
+}
+
+export interface AdminDbMasterLock {
+  enabled: boolean;
+  salt: string;
+  hash: string;
+  maintenanceMode: boolean;
+  failedAttempts: number;
+  lockedUntilMs: number;
+  updatedAtMs: number;
+}
+
+export type SiteGateSectionId =
+  | 'store'
+  | 'studio'
+  | 'duel'
+  | 'showcase'
+  | 'orders'
+  | 'ledger'
+  | 'withdraw';
+
+export interface SiteGateRecord {
+  sectionId: SiteGateSectionId;
+  label: string;
+  locked: boolean;
+  salt: string;
+  verifierHash: string;
+  hint: string;
+  updatedAtMs: number;
+}
+
+export const SITE_GATE_SECTIONS: ReadonlyArray<{ id: SiteGateSectionId; label: string }> = [
+  { id: 'store', label: 'Token do‘koni' },
+  { id: 'studio', label: 'AeroX Studio' },
+  { id: 'duel', label: 'AI Duel Arena' },
+  { id: 'showcase', label: 'Showcase Galereya' },
+  { id: 'orders', label: 'B2B Buyurtmalar' },
+  { id: 'ledger', label: 'Hamyon & Jurnal' },
+  { id: 'withdraw', label: 'Pul yechish' },
+];
+
+export type ReceiptStatus =
+  | 'ISSUED_PENDING'
+  | 'PAID_CONFIRMED'
+  | 'PAYOUT_REQUESTED'
+  | 'PAYOUT_COMPLETED'
+  | 'REJECTED';
+
+export interface PaymentReceiptRecord {
+  id: string;
+  receiptNumber: string;
+  orderId: string;
+  orderType: 'TOKEN_PURCHASE' | 'CARD_WITHDRAW' | 'CUSTOM_ORDER';
+  ownerId: string;
+  ownerName: string;
+  itemTitle: string;
+  tokens: number;
+  bonusPromoTokens: number;
+  amountUzs: number;
+  paymentMethod: OrderGatewayMethod | 'CARD_PAYOUT';
+  cardMasked: string;
+  cardExpiry: string;
+  status: ReceiptStatus;
+  verificationHash: string;
+  note: string;
+  createdAtMs: number;
+}
