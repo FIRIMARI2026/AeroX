@@ -1,189 +1,205 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  LayoutGrid,
-  MessageSquareCode,
-  Wallet,
-  Trophy,
-  ArrowDownToLine,
-  LogOut,
   Sparkles,
+  LayoutGrid,
+  Swords,
+  Globe,
+  Briefcase,
+  Wallet,
+  LogOut,
+  Shield,
 } from 'lucide-react';
+import { formatNum, type PrivateUserAccount } from './shared/catalog';
 import {
-  AI_MODULES,
-  formatNum,
-  type AiModuleSpec,
-  type PaymentSettings,
-  type PublicUser,
-  type TokenPackage,
-} from './shared/catalog';
-import { apiFetch, getAdminToken, setAuthToken } from './lib/api';
-import { LANG_OPTIONS, localizeModule, useI18n, type MessageKey } from './lib/i18n';
-import { CatalogView } from './components/CatalogView';
-import { AiRunnerView } from './components/AiRunnerView';
-import { LedgerView } from './components/LedgerView';
-import { ReferralView } from './components/ReferralView';
-import { WithdrawView } from './components/WithdrawView';
-import { AdminView } from './components/AdminView';
+  auth,
+  ensureUserRecords,
+  fetchUserAccount,
+  isVerifiedAdminEmail,
+  onAuthStateChanged,
+  signOutFirebase,
+  testConnection,
+} from './lib/firebase';
+import { LANG_OPTIONS, useI18n } from './lib/i18n';
+import { StudioView } from './components/StudioView';
+import { ModulesGridView } from './components/ModulesGridView';
+import { DuelArenaView } from './components/DuelArenaView';
+import { ShowcaseView } from './components/ShowcaseView';
+import { CustomOrdersView } from './components/CustomOrdersView';
+import { WalletView } from './components/WalletView';
+import { AdminConsoleView } from './components/AdminConsoleView';
 import { AuthModal } from './components/AuthModal';
-import { AdminGateModal } from './components/AdminGateModal';
 
-type TabKey = 'catalog' | 'runner' | 'ledger' | 'referrals' | 'withdraw' | 'vault-console';
+type TabKey = 'studio' | 'modules' | 'duel' | 'showcase' | 'orders' | 'wallet' | 'admin-vault';
 
-const NAV_ITEMS: Array<{
-  key: Exclude<TabKey, 'vault-console'>;
-  labelKey: MessageKey;
-  shortKey: MessageKey;
-  activeClass: string;
-  mobileActiveText: string;
-  icon: typeof LayoutGrid;
-}> = [
+interface NavItem {
+  key: Exclude<TabKey, 'admin-vault'>;
+  uz: string;
+  ru: string;
+  en: string;
+  shortUz: string;
+  shortRu: string;
+  shortEn: string;
+  icon: typeof Sparkles;
+}
+
+const NAV_ITEMS: NavItem[] = [
   {
-    key: 'catalog',
-    labelKey: 'nav_catalog',
-    shortKey: 'nav_short_catalog',
-    activeClass: 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-sm',
-    mobileActiveText: 'text-blue-600',
+    key: 'studio',
+    uz: 'AeroX Studio',
+    ru: 'AeroX Studio',
+    en: 'AeroX Studio',
+    shortUz: 'Studio',
+    shortRu: 'Studio',
+    shortEn: 'Studio',
+    icon: Sparkles,
+  },
+  {
+    key: 'modules',
+    uz: 'AI Modullar',
+    ru: 'AI Модули',
+    en: 'AI Modules',
+    shortUz: 'Modullar',
+    shortRu: 'Модули',
+    shortEn: 'Modules',
     icon: LayoutGrid,
   },
   {
-    key: 'runner',
-    labelKey: 'nav_runner',
-    shortKey: 'nav_short_runner',
-    activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-sm',
-    mobileActiveText: 'text-indigo-600',
-    icon: MessageSquareCode,
+    key: 'duel',
+    uz: 'AI Duel Arena',
+    ru: 'AI Дуэль Арена',
+    en: 'AI Duel Arena',
+    shortUz: 'Duel',
+    shortRu: 'Дуэль',
+    shortEn: 'Duel',
+    icon: Swords,
   },
   {
-    key: 'ledger',
-    labelKey: 'nav_ledger',
-    shortKey: 'nav_short_ledger',
-    activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm',
-    mobileActiveText: 'text-emerald-600',
+    key: 'showcase',
+    uz: 'Showcase Galereya',
+    ru: 'Галерея Showcase',
+    en: 'Showcase Gallery',
+    shortUz: 'Showcase',
+    shortRu: 'Галерея',
+    shortEn: 'Showcase',
+    icon: Globe,
+  },
+  {
+    key: 'orders',
+    uz: 'Buyurtma berish',
+    ru: 'Заказать AI',
+    en: 'Custom Orders',
+    shortUz: 'Buyurtma',
+    shortRu: 'Заказ',
+    shortEn: 'Orders',
+    icon: Briefcase,
+  },
+  {
+    key: 'wallet',
+    uz: 'Hamyon & Ledger',
+    ru: 'Кошелёк и Ledger',
+    en: 'Wallet & Ledger',
+    shortUz: 'Hamyon',
+    shortRu: 'Кошелёк',
+    shortEn: 'Wallet',
     icon: Wallet,
-  },
-  {
-    key: 'referrals',
-    labelKey: 'nav_referrals',
-    shortKey: 'nav_short_halls',
-    activeClass: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm',
-    mobileActiveText: 'text-amber-600',
-    icon: Trophy,
-  },
-  {
-    key: 'withdraw',
-    labelKey: 'nav_withdraw',
-    shortKey: 'nav_short_withdraw',
-    activeClass: 'bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-sm',
-    mobileActiveText: 'text-rose-600',
-    icon: ArrowDownToLine,
   },
 ];
 
-const TAB_TITLE_KEYS: Record<TabKey, MessageKey> = {
-  catalog: 'title_catalog',
-  runner: 'title_runner',
-  ledger: 'title_ledger',
-  referrals: 'title_referrals',
-  withdraw: 'title_withdraw',
-  'vault-console': 'title_admin',
-};
-
-const EMPTY_PAY_SETTINGS: PaymentSettings = {
-  receiver_name: 'AeroX Platformasi',
-  card_number: '',
-  click_url: '',
-  payme_url: '',
-  support_contact: '',
-};
-
 export default function App() {
-  const { lang, setLang, t } = useI18n();
-  const [activeTab, setActiveTab] = useState<TabKey>('catalog');
-  const [modules, setModules] = useState<AiModuleSpec[]>(Array.from(AI_MODULES));
-  const [tokenPackages, setTokenPackages] = useState<TokenPackage[]>([]);
-  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(EMPTY_PAY_SETTINGS);
-  const [selectedModuleId, setSelectedModuleId] = useState<string>(AI_MODULES[0].id);
-  const [user, setUser] = useState<PublicUser | null>(null);
-  const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState<boolean>(true);
-  const [authOpen, setAuthOpen] = useState<boolean>(false);
-  const [adminGateOpen, setAdminGateOpen] = useState<boolean>(false);
-
-  const refreshMeta = useCallback(async () => {
-    try {
-      const meta = await apiFetch<{
-        admin_passcode_configured: boolean;
-        payment_settings?: PaymentSettings;
-        modules?: AiModuleSpec[];
-        token_packages?: TokenPackage[];
-      }>('/api/meta');
-      setAdminPasscodeConfigured(meta.admin_passcode_configured);
-      if (meta.payment_settings) setPaymentSettings(meta.payment_settings);
-      if (Array.isArray(meta.token_packages)) setTokenPackages(meta.token_packages);
-      if (meta.modules && meta.modules.length > 0) {
-        setModules(meta.modules);
-        setSelectedModuleId((curr) =>
-          meta.modules!.some((m) => m.id === curr) ? curr : meta.modules![0].id
-        );
-      }
-    } catch {
-      // ignore initial meta error cleanly
-    }
-  }, []);
+  const { lang, setLang } = useI18n();
+  const [activeTab, setActiveTab] = useState<TabKey>('studio');
+  const [account, setAccount] = useState<PrivateUserAccount | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [highlightShowcaseId, setHighlightShowcaseId] = useState<string | null>(null);
+  const [adminToast, setAdminToast] = useState<string | null>(null);
 
   useEffect(() => {
-    refreshMeta();
-  }, [refreshMeta]);
+    testConnection().catch(() => {});
+    const params = new URLSearchParams(window.location.search);
+    const sc = params.get('showcase');
+    if (sc) {
+      setHighlightShowcaseId(sc);
+      setActiveTab('showcase');
+    }
 
-  async function handleLogout() {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        try {
+          const acc = await ensureUserRecords(fbUser);
+          setAccount(acc);
+        } catch {
+          setAccount(null);
+        }
+      } else {
+        setAccount(null);
+      }
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  const refreshAccount = useCallback(async () => {
+    if (!auth.currentUser) return;
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
+      const fresh = await fetchUserAccount(auth.currentUser.uid);
+      if (fresh) setAccount(fresh);
     } catch {
       // ignore
     }
-    setAuthToken(null);
-    setUser(null);
-    if (activeTab !== 'vault-console') setActiveTab('catalog');
-  }
+  }, []);
 
-  function handleSelectModule(moduleId: string) {
-    setSelectedModuleId(moduleId);
-    setActiveTab('runner');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  function handleNavClick(key: TabKey) {
-    setActiveTab(key);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  async function handleLogout() {
+    await signOutFirebase();
+    setAccount(null);
+    if (activeTab === 'admin-vault') setActiveTab('studio');
   }
 
   function handleHiddenDotClick() {
-    if (getAdminToken()) {
-      setActiveTab('vault-console');
+    const isAdmin =
+      account?.role === 'ADMIN' || isVerifiedAdminEmail(auth.currentUser);
+    if (isAdmin && account) {
+      setActiveTab('admin-vault');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (!account) {
+      setAuthOpen(true);
     } else {
-      setAdminGateOpen(true);
+      setAdminToast('Ushbu bo‘lim faqat tasdiqlangan RBAC ADMIN hisobiga ochiladi.');
+      setTimeout(() => setAdminToast(null), 2600);
     }
   }
 
-  const localizedModules = modules.map((m) => localizeModule(m, lang));
+  function navLabel(item: NavItem) {
+    return lang === 'ru' ? item.ru : lang === 'en' ? item.en : item.uz;
+  }
+
+  function navShort(item: NavItem) {
+    return lang === 'ru' ? item.shortRu : lang === 'en' ? item.shortEn : item.shortUz;
+  }
+
+  const totalTokens = account ? account.promoTokens + account.paidTokens : 0;
 
   return (
-    <div className="min-h-screen bg-[#f4f7fb] text-slate-900 flex">
-      {/* Desktop Sidebar — Admin panel is completely hidden */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/90">
-        <div className="h-16 px-5 flex items-center border-b border-slate-200/80">
+    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex">
+      {/* Desktop Linear-style Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#09090B] border-r border-[#27272A]">
+        <div className="h-16 px-5 flex items-center justify-between border-b border-[#27272A]">
           <button
             type="button"
-            onClick={() => handleNavClick('catalog')}
-            className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setActiveTab('studio')}
+            className="inline-flex items-center gap-2.5 text-base font-semibold tracking-tight text-zinc-100 cursor-pointer"
           >
-            <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 via-teal-500 to-emerald-500 flex items-center justify-center text-white shadow-xs">
-              <Sparkles className="w-4 h-4" />
+            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white">
+              <Sparkles className="w-3.5 h-3.5" />
             </span>
             AeroX
+            <span className="text-[10px] font-mono text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 px-1.5 py-0.5 rounded">
+              2.0
+            </span>
           </button>
         </div>
 
-        <nav className="flex-1 p-3.5 space-y-1.5">
+        <nav className="flex-1 p-3 space-y-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.key;
@@ -191,88 +207,103 @@ export default function App() {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => handleNavClick(item.key)}
-                className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 text-sm font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                onClick={() => {
+                  setActiveTab(item.key);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-xl transition-colors cursor-pointer ${
                   active
-                    ? item.activeClass
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-[#18181B] text-white border border-[#27272A]'
+                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#111114] border border-transparent'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                {t(item.labelKey)}
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-indigo-400' : 'text-zinc-500'}`} />
+                {navLabel(item)}
               </button>
             );
           })}
+          {activeTab === 'admin-vault' && (
+            <button
+              type="button"
+              className="w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 text-sm font-medium rounded-xl bg-violet-500/15 text-violet-200 border border-violet-500/30"
+            >
+              <Shield className="w-4 h-4 shrink-0" />
+              Admin Vault
+            </button>
+          )}
         </nav>
 
-        <div className="p-4 border-t border-slate-200/80 space-y-3">
-          {user ? (
+        <div className="p-3.5 border-t border-[#27272A] space-y-2.5">
+          {account ? (
             <>
-              <div className="p-3 rounded-xl bg-gradient-to-br from-slate-50 to-blue-50/60 border border-slate-200/80 space-y-0.5 min-w-0">
-                <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
-                <p className="text-xs font-mono text-slate-500 truncate">{user.email}</p>
-                <p className="text-xs font-mono text-slate-600 tabular-nums">ID: {user.public_id}</p>
-                <p className="text-sm font-mono font-bold text-blue-700 tabular-nums pt-1">
-                  {formatNum(user.active_tokens)} tok
-                </p>
-              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('wallet')}
+                className="w-full text-left p-3 rounded-xl bg-[#111114] border border-[#27272A] hover:border-zinc-600 transition-colors cursor-pointer space-y-1"
+              >
+                <div className="text-xs font-semibold text-zinc-100 truncate">{account.name}</div>
+                <div className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                  ID: {account.publicId} · {account.xp} XP
+                </div>
+                <div className="flex items-center justify-between pt-1 text-[11px] font-mono tabular-nums">
+                  <span className="text-emerald-400">{formatNum(account.promoTokens)} promo</span>
+                  <span className="text-indigo-400">{formatNum(account.paidTokens)} paid</span>
+                </div>
+              </button>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs text-zinc-400 hover:text-zinc-100 bg-[#111114] border border-[#27272A] rounded-xl cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                {t('btn_logout')}
+                Chiqish
               </button>
             </>
           ) : (
             <button
               type="button"
+              disabled={!authReady}
               onClick={() => setAuthOpen(true)}
-              className="w-full min-h-[44px] py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 rounded-xl transition-colors cursor-pointer"
+              className="w-full min-h-[42px] py-2 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 rounded-xl disabled:opacity-50 cursor-pointer"
             >
-              {t('btn_login_register')}
+              Google orqali kirish
             </button>
           )}
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <div className="flex-1 lg:pl-64 min-w-0 flex flex-col">
-        {/* Compact sticky top header: 48px mobile / 64px desktop */}
-        <header className="sticky top-0 z-30 h-12 lg:h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
+        <header className="sticky top-0 z-30 h-12 lg:h-16 bg-[#09090B]/90 backdrop-blur-md border-b border-[#27272A] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => handleNavClick('catalog')}
-              className="lg:hidden inline-flex items-center gap-1.5 text-base font-bold tracking-tight text-slate-900 shrink-0 cursor-pointer"
-              aria-label="AeroX"
+              onClick={() => setActiveTab('studio')}
+              className="lg:hidden inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-100 cursor-pointer shrink-0"
             >
-              <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 via-teal-500 to-emerald-500 flex items-center justify-center text-white">
+              <span className="w-6 h-6 rounded-md bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white">
                 <Sparkles className="w-3.5 h-3.5" />
               </span>
-              <span className="hidden xs:inline sm:inline">AeroX</span>
+              AeroX
             </button>
-            <p className="hidden lg:block text-sm font-semibold text-slate-800 truncate">
-              {t(TAB_TITLE_KEYS[activeTab])}
-            </p>
+            <span className="hidden lg:inline-block text-sm font-medium text-zinc-300 truncate">
+              {activeTab === 'admin-vault'
+                ? 'Admin Vault / 500k Reserve'
+                : navLabel(NAV_ITEMS.find((i) => i.key === activeTab) ?? NAV_ITEMS[0])}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <div
-              className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5"
-              role="group"
-              aria-label="Language"
-            >
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex items-center bg-[#111114] border border-[#27272A] rounded-lg p-0.5">
               {LANG_OPTIONS.map((opt) => (
                 <button
                   key={opt.code}
                   type="button"
                   onClick={() => setLang(opt.code)}
-                  className={`px-2 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap min-h-[28px] ${
+                  className={`px-2 py-1 text-[11px] font-mono rounded-md transition-colors cursor-pointer ${
                     lang === opt.code
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-900'
+                      ? 'bg-[#27272A] text-white'
+                      : 'text-zinc-500 hover:text-zinc-200'
                   }`}
                 >
                   {opt.label}
@@ -280,103 +311,107 @@ export default function App() {
               ))}
             </div>
 
-            {user ? (
+            {account ? (
               <button
                 type="button"
-                onClick={() => handleNavClick('ledger')}
-                className="min-h-[34px] px-3 py-1.5 text-xs font-mono font-bold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => setActiveTab('wallet')}
+                className="px-2.5 py-1.5 text-xs font-mono bg-[#111114] border border-[#27272A] text-indigo-300 rounded-lg tabular-nums cursor-pointer"
               >
-                {formatNum(user.active_tokens)} tok
+                {formatNum(totalTokens)} tok
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setAuthOpen(true)}
-                className="min-h-[34px] px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-teal-600 hover:from-blue-700 hover:to-teal-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg cursor-pointer"
               >
-                {t('btn_login')}
+                Kirish
               </button>
             )}
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
-          {activeTab === 'catalog' && (
-            <CatalogView
-              modules={localizedModules}
-              user={user}
-              onSelectModule={handleSelectModule}
-              onOpenTopup={() => handleNavClick('ledger')}
+        {adminToast && (
+          <div className="mx-3 sm:mx-6 lg:mx-8 mt-3 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
+            {adminToast}
+          </div>
+        )}
+
+        <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-7">
+          {activeTab === 'studio' && (
+            <StudioView
+              account={account}
+              onAccountUpdate={setAccount}
               onOpenAuth={() => setAuthOpen(true)}
-              onOpenHalls={() => handleNavClick('referrals')}
+              onOpenWallet={() => setActiveTab('wallet')}
+              onOpenShowcaseItem={(id) => {
+                setHighlightShowcaseId(id);
+                setActiveTab('showcase');
+              }}
             />
           )}
-          {activeTab === 'runner' && (
-            <AiRunnerView
-              modules={localizedModules}
-              selectedModuleId={selectedModuleId}
-              onSelectModule={setSelectedModuleId}
-              user={user}
-              onUserUpdate={setUser}
+          {activeTab === 'modules' && (
+            <ModulesGridView onLaunchStudio={() => setActiveTab('studio')} />
+          )}
+          {activeTab === 'duel' && (
+            <DuelArenaView
+              account={account}
+              onAccountUpdate={setAccount}
               onOpenAuth={() => setAuthOpen(true)}
-              onOpenTopup={() => handleNavClick('ledger')}
             />
           )}
-          {activeTab === 'ledger' && (
-            <LedgerView
-              user={user}
-              paymentSettings={paymentSettings}
-              tokenPackages={tokenPackages}
-              onUserUpdate={setUser}
+          {activeTab === 'showcase' && (
+            <ShowcaseView
+              account={account}
+              highlightedId={highlightShowcaseId}
+              onClearHighlight={() => setHighlightShowcaseId(null)}
+              onOpenAuth={() => setAuthOpen(true)}
+            />
+          )}
+          {activeTab === 'orders' && (
+            <CustomOrdersView account={account} onOpenAuth={() => setAuthOpen(true)} />
+          )}
+          {activeTab === 'wallet' && (
+            <WalletView
+              account={account}
               onOpenAuth={() => setAuthOpen(true)}
               onLogout={handleLogout}
             />
           )}
-          {activeTab === 'referrals' && (
-            <ReferralView
-              user={user}
-              onOpenAuth={() => setAuthOpen(true)}
-              onEnterHallModule={handleSelectModule}
-            />
-          )}
-          {activeTab === 'withdraw' && (
-            <WithdrawView user={user} onUserUpdate={setUser} onOpenAuth={() => setAuthOpen(true)} />
-          )}
-          {activeTab === 'vault-console' && getAdminToken() && (
-            <AdminView
-              user={user}
-              onUserUpdate={setUser}
-              onMetaChanged={refreshMeta}
-              onLocked={() => handleNavClick('catalog')}
-            />
-          )}
+          {activeTab === 'admin-vault' &&
+            account &&
+            (account.role === 'ADMIN' || isVerifiedAdminEmail(auth.currentUser)) && (
+              <AdminConsoleView account={account} onRefreshAccount={refreshAccount} />
+            )}
         </main>
 
-        {/* Footer leaves breathing room above mobile bottom nav bar */}
-        <footer className="border-t border-slate-200 bg-white px-4 lg:px-8 py-4 pb-20 lg:pb-4">
-          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+        {/* Footer with discrete RBAC admin dot (".") */}
+        <footer className="border-t border-[#27272A] bg-[#09090B] px-4 lg:px-8 py-4 pb-20 lg:pb-4">
+          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-zinc-500">
             <span className="inline-flex items-center">
-              {t('footer_brand')}
+              AeroX 2.0 AI-SaaS & Studio Ecosystem
               <button
                 type="button"
                 onClick={handleHiddenDotClick}
                 aria-label="."
-                className="inline-block w-3 h-4 leading-4 text-left text-slate-500 focus:outline-none cursor-default"
+                className="inline-block w-3 h-4 leading-4 text-left text-zinc-500 focus:outline-none cursor-default"
               >
                 .
               </button>
             </span>
-            <span className="tabular-nums">{t('footer_rate')}</span>
+            <span className="font-mono tabular-nums">
+              1 token = 1,250 UZS · Firebase Firestore + SHA-256 Ledger
+            </span>
           </div>
         </footer>
       </div>
 
-      {/* Fixed Mobile Bottom Tab Bar — 56px height + safe-area inset (48+56=104px, ~12.8% of 812px phone) */}
+      {/* Compact Mobile Bottom Navigation Bar (56px height) */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#09090B]/95 backdrop-blur-md border-t border-[#27272A] pb-[env(safe-area-inset-bottom)]"
         aria-label="Mobile navigation"
       >
-        <div className="grid grid-cols-5 h-14">
+        <div className="grid grid-cols-6 h-14">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.key;
@@ -384,14 +419,17 @@ export default function App() {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => handleNavClick(item.key)}
-                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors cursor-pointer ${
-                  active ? item.mobileActiveText : 'text-slate-500 hover:text-slate-800'
+                onClick={() => {
+                  setActiveTab(item.key);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] cursor-pointer ${
+                  active ? 'text-indigo-400' : 'text-zinc-500 hover:text-zinc-300'
                 }`}
               >
-                <Icon className="w-5 h-5 shrink-0" strokeWidth={active ? 2.4 : 1.8} />
-                <span className={`text-[10px] leading-none truncate max-w-full px-0.5 ${active ? 'font-bold' : 'font-medium'}`}>
-                  {t(item.shortKey)}
+                <Icon className="w-4 h-4 shrink-0" strokeWidth={active ? 2.3 : 1.7} />
+                <span className="text-[9px] leading-none truncate max-w-full px-0.5">
+                  {navShort(item)}
                 </span>
               </button>
             );
@@ -401,23 +439,8 @@ export default function App() {
 
       <AuthModal
         open={authOpen}
-        hasAdmin={true}
         onClose={() => setAuthOpen(false)}
-        onSuccess={(loggedInUser) => {
-          setUser(loggedInUser);
-          refreshMeta();
-        }}
-      />
-
-      <AdminGateModal
-        open={adminGateOpen}
-        passcodeConfigured={adminPasscodeConfigured}
-        onClose={() => setAdminGateOpen(false)}
-        onUnlocked={() => {
-          setAdminGateOpen(false);
-          setAdminPasscodeConfigured(true);
-          setActiveTab('vault-console');
-        }}
+        onSuccess={(acc) => setAccount(acc)}
       />
     </div>
   );

@@ -12,6 +12,10 @@ import {
   MIN_COMPETITION_TOKENS,
   PRIZE_SHARES,
   QUARANTINE_MS,
+  MODEL_TIERS,
+  USD_TO_UZS_DEFAULT,
+  extractHtmlBlock,
+  type ModelTier,
   type FraudStatus,
   type LedgerEntry,
   type PublicUser,
@@ -745,7 +749,14 @@ function parseApiError(err: unknown): { status: number; message: string } {
 }
 
 export const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  })
+);
 
 // Prune expired sessions periodically
 function pruneExpiredSessions(): void {
@@ -2451,6 +2462,265 @@ app.post('/api/admin/distribute-prizes', requireAdmin, async (req: AuthedRequest
     return;
   }
   res.json(result);
+});
+
+// ─── AeroX 2.0: Studio Model Router, Economics & Fail-Closed Webhooks ───
+const studioIdempotencyCache = new Map<
+  string,
+  {
+    output: string;
+    hasHtmlPreview: boolean;
+    tier: ModelTier;
+    economics: {
+      costTokens: number;
+      revenueUzs: number;
+      estCostUsd: number;
+      estCostUzs: number;
+      marginUzs: number;
+      promptChars: number;
+      outputChars: number;
+      usdToUzs: number;
+    };
+    createdAt: number;
+  }
+>();
+
+const studioRateBuckets = new Map<string, number[]>();
+
+function timingSafeStrEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+app.get('/api/webhooks/status', (_req, res) => {
+  res.json({
+    gemini: Boolean(process.env.GEMINI_API_KEY),
+    payme: Boolean(process.env.PAYME_KEY),
+    click: Boolean(process.env.CLICK_SECRET_KEY),
+    stripe: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
+    usd_to_uzs: Number(process.env.USD_TO_UZS || USD_TO_UZS_DEFAULT),
+  });
+});
+
+app.post('/api/studio/run', async (req: Request, res: Response) => {
+  const rawTier = String(req.body?.tier ?? 'MEDIUM').toUpperCase() as ModelTier;
+  const tier: ModelTier = rawTier in MODEL_TIERS ? rawTier : 'MEDIUM';
+  const spec = MODEL_TIERS[tier];
+
+  const prompt = String(req.body?.prompt ?? '').trim();
+  const systemInstruction = String(req.body?.system_instruction ?? '').trim().slice(0, 4000);
+  const temperature = Math.max(0, Math.min(1.5, Number(req.body?.temperature ?? 0.5)));
+  const maxTokens = Math.max(128, Math.min(spec.maxOutputTokens, Number(req.body?.max_tokens ?? spec.maxOutputTokens)));
+  const idempotencyKey = String(req.body?.idempotency_key ?? '').trim().slice(0, 128);
+  const clientKey = String(req.body?.client_uid ?? req.ip ?? 'anon').slice(0, 128);
+
+  if (!prompt || prompt.length > 12000) {
+    res.status(400).json({ error: 'Prompt 1 dan 12,000 belgigacha bo‘lishi kerak.' });
+    return;
+  }
+
+  // Idempotency check
+  if (idempotencyKey && studioIdempotencyCache.has(idempotencyKey)) {
+    const cached = studioIdempotencyCache.get(idempotencyKey)!;
+    res.json({ ...cached, idempotent_replay: true });
+    return;
+  }
+
+  // Rate limit check (per-minute & daily window)
+  const now = Date.now();
+  const bucketKey = `${clientKey}:${tier}`;
+  const existingHits = (studioRateBuckets.get(bucketKey) ?? []).filter((t) => now - t < 86400000);
+  const lastMinuteHits = existingHits.filter((t) => now - t < 60000).length;
+  if (lastMinuteHits >= spec.perMinLimit) {
+    res.status(429).json({
+      error: `${spec.label} modeli uchun daqiqalik kvota (${spec.perMinLimit}/daq) to‘ldi. Biroz kuting.`,
+    });
+    return;
+  }
+  if (existingHits.length >= spec.dailyLimit) {
+    res.status(429).json({
+      error: `${spec.label} modeli uchun kunlik kvota (${spec.dailyLimit}/kun) to‘ldi.`,
+    });
+    return;
+  }
+
+  if (!process.env.GEMINI_API_KEY) {
+    res.status(503).json({
+      error: 'Serverda GEMINI_API_KEY sozlanmagan. Tokenlaringiz yechilmadi.',
+    });
+    return;
+  }
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      system_instruction:
+        systemInstruction ||
+        'Siz AeroX Studio AI muhandisisiz. Aniq, foydali va tuzilgan javob bering. Agar UI yoki interaktiv HTML demo so‘ralsa, to‘liq yakka HTML sahifani ```html ... ``` bloki ichida qaytaring.',
+      generation_config: {
+        thinking_level: spec.thinkingLevel,
+        temperature,
+        max_output_tokens: maxTokens,
+      },
+      store: false,
+    });
+
+    const outputText = (interaction.output_text ?? '').trim();
+    if (!outputText) {
+      res.status(502).json({ error: 'AI bo‘sh javob qaytardi. Tokenlaringiz yechilmadi.' });
+      return;
+    }
+
+    existingHits.push(now);
+    studioRateBuckets.set(bucketKey, existingHits);
+
+    const usdToUzs = Number(process.env.USD_TO_UZS || USD_TO_UZS_DEFAULT);
+    const estCostUsd = Number(
+      (
+        (prompt.length / 1000) * spec.inputCostUsdPer1KChars +
+        (outputText.length / 1000) * spec.outputCostUsdPer1KChars
+      ).toFixed(6)
+    );
+    const estCostUzs = Number((estCostUsd * usdToUzs).toFixed(2));
+    const revenueUzs = spec.costTokens * TOKEN_PRICE_UZS;
+    const marginUzs = Number((revenueUzs - estCostUzs).toFixed(2));
+    const hasHtmlPreview = Boolean(extractHtmlBlock(outputText));
+
+    const payload = {
+      output: outputText,
+      hasHtmlPreview,
+      tier,
+      economics: {
+        costTokens: spec.costTokens,
+        revenueUzs,
+        estCostUsd,
+        estCostUzs,
+        marginUzs,
+        promptChars: prompt.length,
+        outputChars: outputText.length,
+        usdToUzs,
+      },
+    };
+
+    if (idempotencyKey) {
+      studioIdempotencyCache.set(idempotencyKey, { ...payload, createdAt: now });
+      if (studioIdempotencyCache.size > 500) {
+        const firstKey = studioIdempotencyCache.keys().next().value;
+        if (firstKey) studioIdempotencyCache.delete(firstKey);
+      }
+    }
+
+    res.json(payload);
+  } catch (err) {
+    const parsed = parseApiError(err);
+    res.status(parsed.status).json({ error: parsed.message });
+  }
+});
+
+// Payme JSON-RPC webhook (Basic Auth timing-safe check, fail-closed)
+app.post('/api/webhooks/payme', (req: Request, res: Response) => {
+  const paymeKey = process.env.PAYME_KEY;
+  if (!paymeKey) {
+    res.status(503).json({
+      error: { code: -32504, message: { uz: 'PAYME_KEY sozlanmagan', en: 'Payme secret not configured' } },
+    });
+    return;
+  }
+  const authHeader = String(req.headers.authorization ?? '');
+  const expected = 'Basic ' + Buffer.from(`Paycom:${paymeKey}`).toString('base64');
+  if (!authHeader || !timingSafeStrEqual(authHeader, expected)) {
+    res.status(401).json({
+      error: { code: -32504, message: { uz: 'Imzo noto‘g‘ri', en: 'Invalid Payme authorization' } },
+    });
+    return;
+  }
+  const method = String(req.body?.method ?? '');
+  const id = req.body?.id ?? null;
+  res.json({
+    jsonrpc: '2.0',
+    id,
+    result: {
+      accepted: true,
+      method,
+      note: 'Signature verified. Connect merchant settlement ledger to finalize paid_tokens credit.',
+    },
+  });
+});
+
+// Click Prepare/Complete webhook (MD5 sign_string timing-safe check, fail-closed)
+app.post('/api/webhooks/click', (req: Request, res: Response) => {
+  const clickSecret = process.env.CLICK_SECRET_KEY;
+  if (!clickSecret) {
+    res.status(503).json({ error: -9, error_note: 'CLICK_SECRET_KEY not configured' });
+    return;
+  }
+  const {
+    click_trans_id = '',
+    service_id = '',
+    merchant_trans_id = '',
+    merchant_prepare_id = '',
+    amount = '',
+    action = '',
+    sign_time = '',
+    sign_string = '',
+  } = req.body ?? {};
+  const raw =
+    String(action) === '1'
+      ? `${click_trans_id}${service_id}${clickSecret}${merchant_trans_id}${merchant_prepare_id}${amount}${action}${sign_time}`
+      : `${click_trans_id}${service_id}${clickSecret}${merchant_trans_id}${amount}${action}${sign_time}`;
+  const expected = crypto.createHash('md5').update(raw).digest('hex');
+  if (!sign_string || !timingSafeStrEqual(String(sign_string).toLowerCase(), expected.toLowerCase())) {
+    res.status(401).json({ error: -1, error_note: 'SIGN CHECK FAILED!' });
+    return;
+  }
+  res.json({
+    click_trans_id,
+    merchant_trans_id,
+    merchant_prepare_id: merchant_prepare_id || Date.now(),
+    error: 0,
+    error_note: 'Success',
+  });
+});
+
+// Stripe webhook (HMAC-SHA256 t=...,v1=... signature verification, fail-closed)
+app.post('/api/webhooks/stripe', (req: Request, res: Response) => {
+  const stripeSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!stripeSecret) {
+    res.status(503).json({ error: 'STRIPE_WEBHOOK_SECRET not configured' });
+    return;
+  }
+  const sigHeader = String(req.headers['stripe-signature'] ?? '');
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (!sigHeader || !rawBody) {
+    res.status(401).json({ error: 'Missing Stripe signature or raw body' });
+    return;
+  }
+  const parts = Object.fromEntries(
+    sigHeader.split(',').map((pair) => {
+      const [k, v] = pair.split('=');
+      return [k?.trim(), v?.trim()];
+    })
+  );
+  const timestamp = parts.t;
+  const v1 = parts.v1;
+  if (!timestamp || !v1) {
+    res.status(401).json({ error: 'Malformed stripe-signature header' });
+    return;
+  }
+  const signedPayload = `${timestamp}.${rawBody.toString('utf8')}`;
+  const expected = crypto.createHmac('sha256', stripeSecret).update(signedPayload).digest('hex');
+  if (!timingSafeStrEqual(v1, expected)) {
+    res.status(401).json({ error: 'Invalid Stripe webhook signature' });
+    return;
+  }
+  res.json({
+    received: true,
+    type: String(req.body?.type ?? 'unknown'),
+    note: 'Signature verified cleanly.',
+  });
 });
 
 async function startServer() {

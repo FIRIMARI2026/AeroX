@@ -1,0 +1,420 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Helper Functions ───────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return hasVerifiedEmail() && (
+        request.auth.token.email == 'naconapalion@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts == request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    // ─── Validators ─────────────────────────────────────────────────────
+    function isValidProfile(data) {
+      return data.keys().hasAll(['publicId', 'name', 'referralCode', 'xp', 'streak', 'duelWins', 'badges', 'tier', 'createdAt']) &&
+        data.keys().hasOnly(['publicId', 'name', 'referralCode', 'xp', 'streak', 'duelWins', 'badges', 'tier', 'createdAt', 'updatedAt']) &&
+        isBoundedString(data.publicId, 4, 24) &&
+        isBoundedString(data.name, 1, 80) &&
+        isBoundedString(data.referralCode, 4, 24) &&
+        isNonNegInt(data.xp, 10000000) &&
+        isNonNegInt(data.streak, 10000) &&
+        isNonNegInt(data.duelWins, 1000000) &&
+        data.badges is list && data.badges.size() <= 50 &&
+        data.tier in ['BRONZE', 'SILVER', 'GOLD', 'DIAMOND'];
+    }
+
+    function isValidUserCreate(data) {
+      return data.keys().hasAll([
+          'email', 'name', 'publicId', 'referralCode', 'role',
+          'promoTokens', 'paidTokens', 'vaultLockedTokens', 'fraudStatus',
+          'xp', 'streak', 'duelWins', 'badges', 'totalRuns', 'totalCostUsd',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'name', 'publicId', 'referralCode', 'role',
+          'promoTokens', 'paidTokens', 'vaultLockedTokens', 'fraudStatus', 'bannedUntil',
+          'xp', 'streak', 'duelWins', 'badges', 'lastActiveDay', 'totalRuns', 'totalCostUsd',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.email, 3, 180) &&
+        data.email == request.auth.token.email &&
+        isBoundedString(data.name, 1, 80) &&
+        isBoundedString(data.publicId, 4, 24) &&
+        isBoundedString(data.referralCode, 4, 24) &&
+        (data.role == 'USER' || (data.role == 'ADMIN' && isAdmin())) &&
+        isNonNegInt(data.promoTokens, isAdmin() ? 500000 : 100) &&
+        isNonNegInt(data.paidTokens, isAdmin() ? 500000 : 0) &&
+        data.vaultLockedTokens == 0 &&
+        data.fraudStatus == 'NORMAL' &&
+        (data.bannedUntil == null || data.bannedUntil is int) &&
+        isNonNegInt(data.xp, 1000) &&
+        isNonNegInt(data.streak, 7) &&
+        isNonNegInt(data.duelWins, 0) &&
+        data.badges is list && data.badges.size() <= 20 &&
+        isOptionalString(data.lastActiveDay, 20) &&
+        data.totalRuns == 0 &&
+        isNonNegNumber(data.totalCostUsd, 1) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserOwnerUpdate() {
+      let next = request.resource.data;
+      let prev = resource.data;
+      return next.diff(prev).affectedKeys().hasOnly([
+          'name', 'promoTokens', 'paidTokens', 'xp', 'streak', 'duelWins',
+          'badges', 'lastActiveDay', 'totalRuns', 'totalCostUsd', 'updatedAt'
+        ]) &&
+        next.email == prev.email &&
+        next.role == prev.role &&
+        next.publicId == prev.publicId &&
+        next.fraudStatus == prev.fraudStatus &&
+        next.vaultLockedTokens == prev.vaultLockedTokens &&
+        next.createdAt == prev.createdAt &&
+        isBoundedString(next.name, 1, 80) &&
+        isNonNegInt(next.promoTokens, 500000) &&
+        next.promoTokens <= prev.promoTokens + 60 &&
+        isNonNegInt(next.paidTokens, 500000) &&
+        next.paidTokens <= prev.paidTokens &&
+        isNonNegInt(next.xp, 10000000) &&
+        next.xp >= prev.xp &&
+        next.xp <= prev.xp + 250 &&
+        isNonNegInt(next.streak, 10000) &&
+        isNonNegInt(next.duelWins, 1000000) &&
+        next.duelWins >= prev.duelWins &&
+        next.duelWins <= prev.duelWins + 1 &&
+        next.badges is list && next.badges.size() <= 50 &&
+        isOptionalString(next.lastActiveDay, 20) &&
+        isNonNegInt(next.totalRuns, 1000000) &&
+        next.totalRuns >= prev.totalRuns &&
+        isNonNegNumber(next.totalCostUsd, 1000000) &&
+        next.totalCostUsd >= prev.totalCostUsd &&
+        isValidTimestamp(next.updatedAt);
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'seq', 'type', 'bucket', 'delta',
+          'balanceAfterPromo', 'balanceAfterPaid', 'idempotencyKey',
+          'auditLog', 'prevHash', 'hash', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'seq', 'type', 'bucket', 'delta',
+          'balanceAfterPromo', 'balanceAfterPaid', 'modelTier',
+          'costUsd', 'costUzs', 'marginUzs', 'idempotencyKey',
+          'auditLog', 'prevHash', 'hash', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isNonNegInt(data.seq, 100000000) &&
+        isBoundedString(data.type, 2, 48) &&
+        data.bucket in ['PROMO', 'PAID', 'VAULT', 'NONE'] &&
+        data.delta is int && data.delta >= -500000 && data.delta <= 500000 &&
+        isNonNegInt(data.balanceAfterPromo, 10000000) &&
+        isNonNegInt(data.balanceAfterPaid, 10000000) &&
+        (data.modelTier == null || data.modelTier in ['LIGHT', 'MEDIUM', 'HEAVY', 'SYSTEM']) &&
+        (data.costUsd == null || isNonNegNumber(data.costUsd, 100000)) &&
+        (data.costUzs == null || isNonNegNumber(data.costUzs, 1000000000)) &&
+        (data.marginUzs == null || ((data.marginUzs is int || data.marginUzs is float) && data.marginUzs >= -1000000000 && data.marginUzs <= 1000000000)) &&
+        isBoundedString(data.idempotencyKey, 4, 128) &&
+        isBoundedString(data.auditLog, 1, 300) &&
+        isBoundedString(data.prevHash, 4, 128) &&
+        isBoundedString(data.hash, 16, 128) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidStudioRun(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'template', 'tier', 'prompt', 'output', 'costTokens', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'template', 'tier', 'temperature', 'maxTokens',
+          'prompt', 'output', 'hasHtmlPreview', 'costTokens',
+          'costUsd', 'costUzs', 'marginUzs', 'createdAt'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        isBoundedString(data.title, 1, 140) &&
+        isBoundedString(data.template, 1, 60) &&
+        data.tier in ['LIGHT', 'MEDIUM', 'HEAVY'] &&
+        (data.temperature == null || isNonNegNumber(data.temperature, 2)) &&
+        (data.maxTokens == null || isNonNegInt(data.maxTokens, 16384)) &&
+        isBoundedString(data.prompt, 1, 12000) &&
+        isBoundedString(data.output, 1, 65000) &&
+        (data.hasHtmlPreview == null || data.hasHtmlPreview is bool) &&
+        isNonNegInt(data.costTokens, 1000) &&
+        (data.costUsd == null || isNonNegNumber(data.costUsd, 1000)) &&
+        (data.costUzs == null || isNonNegNumber(data.costUzs, 100000000)) &&
+        (data.marginUzs == null || ((data.marginUzs is int || data.marginUzs is float) && data.marginUzs >= -100000000 && data.marginUzs <= 100000000)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidShowcaseCreate(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'title', 'category', 'outputExcerpt', 'modelTier', 'likesCount', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'authorId', 'authorName', 'title', 'category', 'promptSummary', 'previewHtml', 'outputExcerpt', 'modelTier', 'likesCount', 'createdAt'
+        ]) &&
+        data.authorId == request.auth.uid &&
+        isBoundedString(data.authorName, 1, 80) &&
+        isBoundedString(data.title, 1, 140) &&
+        isBoundedString(data.category, 1, 48) &&
+        isOptionalString(data.promptSummary, 400) &&
+        isOptionalString(data.previewHtml, 60000) &&
+        isBoundedString(data.outputExcerpt, 1, 20000) &&
+        data.modelTier in ['LIGHT', 'MEDIUM', 'HEAVY'] &&
+        data.likesCount == 0 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDuelCreate(data) {
+      return data.keys().hasAll([
+          'creatorId', 'creatorName', 'topic', 'category', 'status', 'rewardXp', 'rewardPromoTokens', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'creatorId', 'creatorName', 'opponentId', 'opponentName', 'topic', 'category',
+          'status', 'creatorEntry', 'opponentEntry', 'winnerId', 'rewardXp', 'rewardPromoTokens',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.creatorId == request.auth.uid &&
+        isBoundedString(data.creatorName, 1, 80) &&
+        isOptionalString(data.opponentId, 128) &&
+        isOptionalString(data.opponentName, 80) &&
+        isBoundedString(data.topic, 4, 400) &&
+        isBoundedString(data.category, 1, 48) &&
+        data.status == 'OPEN' &&
+        isOptionalString(data.creatorEntry, 12000) &&
+        isOptionalString(data.opponentEntry, 12000) &&
+        isOptionalString(data.winnerId, 128) &&
+        isNonNegInt(data.rewardXp, 200) &&
+        isNonNegInt(data.rewardPromoTokens, 50) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomOrderCreate(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerName', 'projectTitle', 'scopeTz', 'deadline', 'budgetUzs', 'milestonePlan', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'ownerName', 'projectTitle', 'scopeTz', 'deadline', 'budgetUzs', 'milestonePlan', 'contact', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId == request.auth.uid &&
+        isBoundedString(data.ownerName, 1, 80) &&
+        isBoundedString(data.projectTitle, 3, 140) &&
+        isBoundedString(data.scopeTz, 10, 8000) &&
+        isBoundedString(data.deadline, 4, 40) &&
+        data.budgetUzs is int && data.budgetUzs >= 500000 && data.budgetUzs <= 2000000000 &&
+        isBoundedString(data.milestonePlan, 4, 2000) &&
+        isOptionalString(data.contact, 120) &&
+        data.status == 'SUBMITTED' &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // ─── Collection Rules ───────────────────────────────────────────────
+
+    // Public non-PII profiles for leaderboards, duels, showcase
+    match /profiles/{uid} {
+      allow read: if true;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidProfile(request.resource.data);
+      allow update: if isValidId(uid) && (isAdmin() || (
+        isOwner(uid) &&
+        isValidProfile(request.resource.data) &&
+        request.resource.data.publicId == resource.data.publicId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.xp >= resource.data.xp &&
+        request.resource.data.xp <= resource.data.xp + 250
+      ));
+      allow delete: if isAdmin();
+    }
+
+    // Private PII + dual-balance wallets
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isOwner(uid) && isValidUserCreate(request.resource.data);
+      allow update: if isValidId(uid) && (isAdmin() || (isOwner(uid) && isValidUserOwnerUpdate()));
+      allow delete: if false;
+    }
+
+    // Append-only SHA-256 hash-chained ledger entries
+    match /ledger_entries/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(entryId) && isSignedIn() &&
+        isValidLedgerEntry(request.resource.data) &&
+        (request.resource.data.ownerId == request.auth.uid || isAdmin());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Saved AeroX Studio runs
+    match /studio_runs/{runId} {
+      allow get: if isValidId(runId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(runId) && isSignedIn() && isValidStudioRun(request.resource.data);
+      allow update: if false;
+      allow delete: if isValidId(runId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Public community showcase gallery
+    match /showcase/{itemId} {
+      allow read: if true;
+      allow create: if isValidId(itemId) && isSignedIn() && isValidShowcaseCreate(request.resource.data);
+      allow update: if isValidId(itemId) && isSignedIn() && (
+        isAdmin() || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount']) &&
+          request.resource.data.likesCount == resource.data.likesCount + 1
+        )
+      );
+      allow delete: if isValidId(itemId) && isSignedIn() && (resource.data.authorId == request.auth.uid || isAdmin());
+    }
+
+    // AI Duel Arena matches
+    match /duels/{duelId} {
+      allow read: if true;
+      allow create: if isValidId(duelId) && isSignedIn() && isValidDuelCreate(request.resource.data);
+      allow update: if isValidId(duelId) && isSignedIn() && (
+        isAdmin() ||
+        (
+          resource.data.status == 'OPEN' &&
+          resource.data.creatorId != request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['opponentId', 'opponentName', 'status', 'updatedAt']) &&
+          request.resource.data.opponentId == request.auth.uid &&
+          request.resource.data.status == 'ACTIVE' &&
+          isValidTimestamp(request.resource.data.updatedAt)
+        ) ||
+        (
+          resource.data.creatorId == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creatorEntry', 'updatedAt']) &&
+          isBoundedString(request.resource.data.creatorEntry, 1, 12000) &&
+          isValidTimestamp(request.resource.data.updatedAt)
+        ) ||
+        (
+          resource.data.opponentId == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['opponentEntry', 'status', 'winnerId', 'updatedAt']) &&
+          isBoundedString(request.resource.data.opponentEntry, 1, 12000) &&
+          request.resource.data.status in ['ACTIVE', 'COMPLETED'] &&
+          isValidTimestamp(request.resource.data.updatedAt)
+        )
+      );
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.creatorId == request.auth.uid && resource.data.status == 'OPEN');
+    }
+
+    // Custom B2B AI Orders (decoupled from token reserve)
+    match /custom_orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(orderId) && isSignedIn() && isValidCustomOrderCreate(request.resource.data);
+      allow update: if isValidId(orderId) && isSignedIn() && (
+        (
+          isAdmin() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'milestonePlan', 'updatedAt']) &&
+          request.resource.data.status in ['SUBMITTED', 'SCOPING', 'ESCROW_LOCKED', 'IN_PROGRESS', 'DELIVERED', 'COMPLETED', 'CANCELLED'] &&
+          isValidTimestamp(request.resource.data.updatedAt)
+        ) ||
+        (
+          resource.data.ownerId == request.auth.uid &&
+          resource.data.status == 'SUBMITTED' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          request.resource.data.status == 'CANCELLED' &&
+          isValidTimestamp(request.resource.data.updatedAt)
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Admin audit logs (append-only, admin-only)
+    match /admin_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() &&
+        request.resource.data.keys().hasAll(['adminId', 'action', 'targetUid', 'deltaTokens', 'bucket', 'note', 'createdAt']) &&
+        request.resource.data.keys().hasOnly(['adminId', 'action', 'targetUid', 'deltaTokens', 'bucket', 'note', 'createdAt']) &&
+        request.resource.data.adminId == request.auth.uid &&
+        isBoundedString(request.resource.data.action, 2, 64) &&
+        isBoundedString(request.resource.data.targetUid, 1, 128) &&
+        request.resource.data.deltaTokens is int &&
+        isBoundedString(request.resource.data.bucket, 1, 24) &&
+        isBoundedString(request.resource.data.note, 0, 300) &&
+        isValidTimestamp(request.resource.data.createdAt);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // AI API Cost & Margin Metrics (append-only)
+    match /ai_metrics/{metricId} {
+      allow get: if isValidId(metricId) && isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(metricId) && isSignedIn() &&
+        request.resource.data.keys().hasAll([
+          'ownerId', 'modelTier', 'promptChars', 'outputChars', 'tokensCharged',
+          'revenueUzs', 'estCostUsd', 'estCostUzs', 'marginUzs', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'ownerId', 'modelTier', 'promptChars', 'outputChars', 'tokensCharged',
+          'revenueUzs', 'estCostUsd', 'estCostUzs', 'marginUzs', 'createdAt'
+        ]) &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.modelTier in ['LIGHT', 'MEDIUM', 'HEAVY'] &&
+        isNonNegInt(request.resource.data.promptChars, 50000) &&
+        isNonNegInt(request.resource.data.outputChars, 200000) &&
+        isNonNegInt(request.resource.data.tokensCharged, 1000) &&
+        isNonNegNumber(request.resource.data.revenueUzs, 100000000) &&
+        isNonNegNumber(request.resource.data.estCostUsd, 1000) &&
+        isNonNegNumber(request.resource.data.estCostUzs, 100000000) &&
+        (request.resource.data.marginUzs is int || request.resource.data.marginUzs is float) &&
+        isValidTimestamp(request.resource.data.createdAt);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Admin RBAC markers
+    match /admins/{uid} {
+      allow read: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

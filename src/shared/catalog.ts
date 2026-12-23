@@ -295,3 +295,355 @@ export function formatUzs(tokens: number): string {
 export function formatNum(n: number): string {
   return new Intl.NumberFormat('uz-UZ').format(n);
 }
+
+// ─── AeroX 2.0: Model Router, Studio, Gamification & Firestore Types ───
+export const USD_TO_UZS_DEFAULT = 12800;
+export const ADMIN_EMAIL_BOOTSTRAP = 'naconapalion@gmail.com';
+export const WELCOME_PROMO_TOKENS = 50;
+
+export type ModelTier = 'LIGHT' | 'MEDIUM' | 'HEAVY';
+
+export interface ModelTierSpec {
+  id: ModelTier;
+  label: string;
+  costTokens: number;
+  thinkingLevel: 'low' | 'medium' | 'high';
+  maxOutputTokens: number;
+  perMinLimit: number;
+  dailyLimit: number;
+  inputCostUsdPer1KChars: number;
+  outputCostUsdPer1KChars: number;
+  accent: string;
+}
+
+export const MODEL_TIERS: Record<ModelTier, ModelTierSpec> = {
+  LIGHT: {
+    id: 'LIGHT',
+    label: 'Light',
+    costTokens: 5,
+    thinkingLevel: 'low',
+    maxOutputTokens: 1024,
+    perMinLimit: 12,
+    dailyLimit: 120,
+    inputCostUsdPer1KChars: 0.00018,
+    outputCostUsdPer1KChars: 0.0007,
+    accent: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
+  },
+  MEDIUM: {
+    id: 'MEDIUM',
+    label: 'Medium',
+    costTokens: 15,
+    thinkingLevel: 'medium',
+    maxOutputTokens: 2048,
+    perMinLimit: 8,
+    dailyLimit: 60,
+    inputCostUsdPer1KChars: 0.00045,
+    outputCostUsdPer1KChars: 0.0018,
+    accent: 'text-indigo-400 border-indigo-500/30 bg-indigo-500/10',
+  },
+  HEAVY: {
+    id: 'HEAVY',
+    label: 'Heavy',
+    costTokens: 50,
+    thinkingLevel: 'high',
+    maxOutputTokens: 4096,
+    perMinLimit: 4,
+    dailyLimit: 25,
+    inputCostUsdPer1KChars: 0.0012,
+    outputCostUsdPer1KChars: 0.0045,
+    accent: 'text-violet-400 border-violet-500/30 bg-violet-500/10',
+  },
+};
+
+export interface StudioTemplate {
+  id: string;
+  labelUz: string;
+  labelRu: string;
+  labelEn: string;
+  category: string;
+  defaultTier: ModelTier;
+  temperature: number;
+  maxTokens: number;
+  systemInstruction: string;
+  prompt: string;
+}
+
+export const STUDIO_TEMPLATES: ReadonlyArray<StudioTemplate> = [
+  {
+    id: 'code-arch',
+    labelUz: 'Kod / Arxitektura',
+    labelRu: 'Код / Архитектура',
+    labelEn: 'Code / Architecture',
+    category: 'Kod',
+    defaultTier: 'HEAVY',
+    temperature: 0.35,
+    maxTokens: 2048,
+    systemInstruction:
+      'Siz senior full-stack arxitektor va UI muhandissiz. Aniq, production darajadagi yechim bering. Agar foydalanuvchi UI yoki interaktiv demo so‘rasa, to‘liq yakka HTML hujjatini ```html ... ``` bloki ichida qaytaring.',
+    prompt:
+      'Zamonaviy Linear/Vercel dark uslubidagi SaaS narxlar (Pricing) sahifasini to‘liq responsive HTML/CSS (bitta ```html fayl ichida) qilib yarat: 3 ta tarif, oylik/yillik switch va toza tipografiya bilan.',
+  },
+  {
+    id: 'ielts-math',
+    labelUz: 'IELTS / Matematika',
+    labelRu: 'IELTS / Математика',
+    labelEn: 'IELTS / Math',
+    category: 'Ta’lim',
+    defaultTier: 'MEDIUM',
+    temperature: 0.5,
+    maxTokens: 1536,
+    systemInstruction:
+      'Siz IELTS 8.5 eksperti va matematika olimpiadasi murabbiyisiz. Har bir javobni bosqichma-bosqich, tushunarli formulalar, xatolar tahlili va amaliy misollar bilan tushuntiring.',
+    prompt:
+      'IELTS Writing Task 2 uchun Band 7.5+ darajadagi "AI education will replace traditional teachers" mavzusida kuchli reja, thesis statement va C1 darajadagi 8 ta foydali iborani ber.',
+  },
+  {
+    id: 'biz-strategy',
+    labelUz: 'Biznes / Strategiya',
+    labelRu: 'Бизнес / Стратегия',
+    labelEn: 'Business / Strategy',
+    category: 'Biznes',
+    defaultTier: 'MEDIUM',
+    temperature: 0.65,
+    maxTokens: 2048,
+    systemInstruction:
+      'Siz unit-iqtisodiyot, fintech va SaaS strategiyasi bo‘yicha maslahatchisiz. Raqamlar bilan (UZS va USD) break-even, CAC, LTV, marja va 90 kunlik o‘sish rejasini tuzing.',
+    prompt:
+      'Toshkentda B2B AI-avtomatlashtirish agentligi uchun unit-iqtisodiyot, 3 ta tarif rejasi va birinchi 10 ta pullik mijozni jalb qilish bo‘yicha 30 kunlik reja tuz.',
+  },
+  {
+    id: 'roast-fix',
+    labelUz: 'Roast & Fix',
+    labelRu: 'Разбор и Фикс',
+    labelEn: 'Roast & Fix',
+    category: 'Audit',
+    defaultTier: 'LIGHT',
+    temperature: 0.7,
+    maxTokens: 1536,
+    systemInstruction:
+      'Siz qattiqqo‘l, ammo foydali senior code/product reviewer siz. Avval zaif joylarni keskin, aniq ro‘yxat qiling, so‘ngra ularni to‘liq yaxshilangan yechim bilan ko‘rsating.',
+    prompt:
+      'Quyidagi landing sahifa g‘oyasini Roast & Fix qil: "Biz eng zo‘r AI platformamiz, tez, arzon va hammaga mos. Ro‘yxatdan o‘ting!" — konversiyani 3x oshiradigan headline, subheadline va CTA yozib ber.',
+  },
+];
+
+export interface BadgeSpec {
+  id: string;
+  labelUz: string;
+  labelRu: string;
+  labelEn: string;
+  color: string;
+}
+
+export const BADGE_SPECS: Record<string, BadgeSpec> = {
+  early_builder: {
+    id: 'early_builder',
+    labelUz: 'Ilk Quruvchi',
+    labelRu: 'Первый строитель',
+    labelEn: 'Early Builder',
+    color: 'text-sky-400 border-sky-500/30 bg-sky-500/10',
+  },
+  studio_pilot: {
+    id: 'studio_pilot',
+    labelUz: 'Studio Uchuvchisi',
+    labelRu: 'Пилот Студии',
+    labelEn: 'Studio Pilot',
+    color: 'text-indigo-400 border-indigo-500/30 bg-indigo-500/10',
+  },
+  duel_challenger: {
+    id: 'duel_challenger',
+    labelUz: 'Duel Jangchisi',
+    labelRu: 'Дуэлянт',
+    labelEn: 'Duel Challenger',
+    color: 'text-violet-400 border-violet-500/30 bg-violet-500/10',
+  },
+  showcase_author: {
+    id: 'showcase_author',
+    labelUz: 'Showcase Muallifi',
+    labelRu: 'Автор Showcase',
+    labelEn: 'Showcase Author',
+    color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
+  },
+  streak_7: {
+    id: 'streak_7',
+    labelUz: '7 Kunlik Streak',
+    labelRu: 'Серия 7 дней',
+    labelEn: '7-Day Streak',
+    color: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
+  },
+};
+
+export interface UserProfile {
+  uid: string;
+  publicId: string;
+  name: string;
+  referralCode: string;
+  xp: number;
+  streak: number;
+  duelWins: number;
+  badges: string[];
+  tier: 'BRONZE' | 'SILVER' | 'GOLD' | 'DIAMOND';
+  createdAtMs: number;
+}
+
+export interface PrivateUserAccount {
+  uid: string;
+  email: string;
+  name: string;
+  publicId: string;
+  referralCode: string;
+  role: 'USER' | 'ADMIN';
+  promoTokens: number;
+  paidTokens: number;
+  vaultLockedTokens: number;
+  fraudStatus: FraudStatus;
+  bannedUntil: number | null;
+  xp: number;
+  streak: number;
+  duelWins: number;
+  badges: string[];
+  lastActiveDay: string;
+  totalRuns: number;
+  totalCostUsd: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface DualLedgerEntry {
+  id: string;
+  ownerId: string;
+  seq: number;
+  type: string;
+  bucket: 'PROMO' | 'PAID' | 'VAULT' | 'NONE';
+  delta: number;
+  balanceAfterPromo: number;
+  balanceAfterPaid: number;
+  modelTier?: ModelTier | 'SYSTEM';
+  costUsd?: number;
+  costUzs?: number;
+  marginUzs?: number;
+  idempotencyKey: string;
+  auditLog: string;
+  prevHash: string;
+  hash: string;
+  createdAtMs: number;
+}
+
+export interface StudioRunRecord {
+  id: string;
+  ownerId: string;
+  title: string;
+  template: string;
+  tier: ModelTier;
+  temperature: number;
+  maxTokens: number;
+  prompt: string;
+  output: string;
+  hasHtmlPreview: boolean;
+  costTokens: number;
+  costUsd: number;
+  costUzs: number;
+  marginUzs: number;
+  createdAtMs: number;
+}
+
+export interface ShowcaseItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  category: string;
+  promptSummary: string;
+  previewHtml: string;
+  outputExcerpt: string;
+  modelTier: ModelTier;
+  likesCount: number;
+  createdAtMs: number;
+}
+
+export interface DuelRecord {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  opponentId: string | null;
+  opponentName: string | null;
+  topic: string;
+  category: string;
+  status: 'OPEN' | 'ACTIVE' | 'COMPLETED';
+  creatorEntry: string | null;
+  opponentEntry: string | null;
+  winnerId: string | null;
+  rewardXp: number;
+  rewardPromoTokens: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type CustomOrderStatus =
+  | 'SUBMITTED'
+  | 'SCOPING'
+  | 'ESCROW_LOCKED'
+  | 'IN_PROGRESS'
+  | 'DELIVERED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export interface CustomOrderRecord {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  projectTitle: string;
+  scopeTz: string;
+  deadline: string;
+  budgetUzs: number;
+  milestonePlan: string;
+  contact: string;
+  status: CustomOrderStatus;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  adminId: string;
+  action: string;
+  targetUid: string;
+  deltaTokens: number;
+  bucket: string;
+  note: string;
+  createdAtMs: number;
+}
+
+export interface AiMetricRecord {
+  id: string;
+  ownerId: string;
+  modelTier: ModelTier;
+  promptChars: number;
+  outputChars: number;
+  tokensCharged: number;
+  revenueUzs: number;
+  estCostUsd: number;
+  estCostUzs: number;
+  marginUzs: number;
+  createdAtMs: number;
+}
+
+export function extractHtmlBlock(text: string): string | null {
+  const htmlFence = text.match(/```html\s*([\s\S]*?)```/i);
+  if (htmlFence && htmlFence[1]?.trim()) {
+    return htmlFence[1].trim();
+  }
+  const docMatch = text.match(/(<!doctype\s+html[\s\S]*<\/html>)/i);
+  if (docMatch && docMatch[1]?.trim()) {
+    return docMatch[1].trim();
+  }
+  return null;
+}
+
+export function computeTierFromXp(xp: number): 'BRONZE' | 'SILVER' | 'GOLD' | 'DIAMOND' {
+  if (xp >= 2000) return 'DIAMOND';
+  if (xp >= 800) return 'GOLD';
+  if (xp >= 250) return 'SILVER';
+  return 'BRONZE';
+}
+

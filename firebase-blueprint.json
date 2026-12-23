@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Public Profile",
+      "description": "Public non-PII profile shown on leaderboards, duels, and showcase.",
+      "type": "object",
+      "properties": {
+        "publicId": { "type": "string", "description": "6-digit public user identifier." },
+        "name": { "type": "string", "description": "Display name." },
+        "referralCode": { "type": "string", "description": "Public referral code." },
+        "xp": { "type": "integer", "description": "Experience points earned from Studio & Duels." },
+        "streak": { "type": "integer", "description": "Consecutive active days." },
+        "duelWins": { "type": "integer", "description": "Completed duel wins." },
+        "badges": { "type": "array", "items": { "type": "string" }, "description": "Unlocked badge IDs." },
+        "tier": { "type": "string", "enum": ["BRONZE", "SILVER", "GOLD", "DIAMOND"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["publicId", "name", "referralCode", "xp", "streak", "duelWins", "badges", "tier", "createdAt"]
+    },
+    "UserAccount": {
+      "title": "Private User Account",
+      "description": "Private PII and dual-balance wallet strictly scoped to owner and admins.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "publicId": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"] },
+        "promoTokens": { "type": "integer", "description": "Non-withdrawable bonus/quest/duel tokens." },
+        "paidTokens": { "type": "integer", "description": "Purchased or verified award tokens." },
+        "vaultLockedTokens": { "type": "integer", "description": "Quarantined reserve tokens." },
+        "fraudStatus": { "type": "string", "enum": ["NORMAL", "UNDER_REVIEW", "CLEARED", "CONFIRMED_FRAUD"] },
+        "bannedUntil": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "duelWins": { "type": "integer" },
+        "badges": { "type": "array", "items": { "type": "string" } },
+        "lastActiveDay": { "type": "string" },
+        "totalRuns": { "type": "integer" },
+        "totalCostUsd": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "email", "name", "publicId", "role", "promoTokens", "paidTokens",
+        "vaultLockedTokens", "fraudStatus", "xp", "streak", "totalRuns",
+        "totalCostUsd", "createdAt", "updatedAt"
+      ]
+    },
+    "LedgerEntry": {
+      "title": "SHA-256 Hash-Chained Ledger Entry",
+      "description": "Append-only immutable audit entry for token mutations.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "seq": { "type": "integer" },
+        "type": { "type": "string" },
+        "bucket": { "type": "string", "enum": ["PROMO", "PAID", "VAULT", "NONE"] },
+        "delta": { "type": "integer" },
+        "balanceAfterPromo": { "type": "integer" },
+        "balanceAfterPaid": { "type": "integer" },
+        "modelTier": { "type": "string", "enum": ["LIGHT", "MEDIUM", "HEAVY", "SYSTEM"] },
+        "costUsd": { "type": "number" },
+        "costUzs": { "type": "number" },
+        "marginUzs": { "type": "number" },
+        "idempotencyKey": { "type": "string" },
+        "auditLog": { "type": "string" },
+        "prevHash": { "type": "string" },
+        "hash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "seq", "type", "bucket", "delta", "balanceAfterPromo", "balanceAfterPaid", "idempotencyKey", "auditLog", "prevHash", "hash", "createdAt"]
+    },
+    "StudioRun": {
+      "title": "AeroX Studio Run",
+      "description": "Saved generation run from AeroX Studio with cost/margin telemetry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "title": { "type": "string" },
+        "template": { "type": "string" },
+        "tier": { "type": "string", "enum": ["LIGHT", "MEDIUM", "HEAVY"] },
+        "temperature": { "type": "number" },
+        "maxTokens": { "type": "integer" },
+        "prompt": { "type": "string" },
+        "output": { "type": "string" },
+        "hasHtmlPreview": { "type": "boolean" },
+        "costTokens": { "type": "integer" },
+        "costUsd": { "type": "number" },
+        "costUzs": { "type": "number" },
+        "marginUzs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "template", "tier", "prompt", "output", "costTokens", "createdAt"]
+    },
+    "ShowcaseItem": {
+      "title": "Public Showcase Item",
+      "description": "Community-shared AI Studio artifact with optional sandboxed HTML preview.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "promptSummary": { "type": "string" },
+        "previewHtml": { "type": "string" },
+        "outputExcerpt": { "type": "string" },
+        "modelTier": { "type": "string", "enum": ["LIGHT", "MEDIUM", "HEAVY"] },
+        "likesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "category", "outputExcerpt", "modelTier", "likesCount", "createdAt"]
+    },
+    "Duel": {
+      "title": "AI Duel Arena Match",
+      "description": "Two-user challenge on a single prompt task rewarding XP and promoTokens.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "opponentId": { "type": "string" },
+        "opponentName": { "type": "string" },
+        "topic": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "ACTIVE", "COMPLETED"] },
+        "creatorEntry": { "type": "string" },
+        "opponentEntry": { "type": "string" },
+        "winnerId": { "type": "string" },
+        "rewardXp": { "type": "integer" },
+        "rewardPromoTokens": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "creatorName", "topic", "category", "status", "rewardXp", "rewardPromoTokens", "createdAt", "updatedAt"]
+    },
+    "CustomOrder": {
+      "title": "B2B Custom AI Order",
+      "description": "Custom studio project order decoupled from the token reserve.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "projectTitle": { "type": "string" },
+        "scopeTz": { "type": "string" },
+        "deadline": { "type": "string" },
+        "budgetUzs": { "type": "integer" },
+        "milestonePlan": { "type": "string" },
+        "contact": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "SCOPING", "ESCROW_LOCKED", "IN_PROGRESS", "DELIVERED", "COMPLETED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "projectTitle", "scopeTz", "deadline", "budgetUzs", "milestonePlan", "status", "createdAt", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "Admin Reserve Audit Log",
+      "description": "Immutable log of admin reserve grants and moderation actions.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string" },
+        "action": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "deltaTokens": { "type": "integer" },
+        "bucket": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "action", "targetUid", "deltaTokens", "bucket", "note", "createdAt"]
+    },
+    "AiMetric": {
+      "title": "AI Economics & Margin Metric",
+      "description": "Real estimated API cost (USD/UZS) and margin per generation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "modelTier": { "type": "string", "enum": ["LIGHT", "MEDIUM", "HEAVY"] },
+        "promptChars": { "type": "integer" },
+        "outputChars": { "type": "integer" },
+        "tokensCharged": { "type": "integer" },
+        "revenueUzs": { "type": "number" },
+        "estCostUsd": { "type": "number" },
+        "estCostUzs": { "type": "number" },
+        "marginUzs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "modelTier", "promptChars", "outputChars", "tokensCharged", "revenueUzs", "estCostUsd", "estCostUzs", "marginUzs", "createdAt"]
+    },
+    "AdminMarker": {
+      "title": "Admin RBAC Marker",
+      "description": "Marker document granting ADMIN privileges to its UID.",
+      "type": "object",
+      "properties": {
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grantedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{uid}": { "schema": { "$ref": "#/entities/Profile" }, "description": "Public leaderboard & duel profiles (no PII)." },
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "Private user account & dual wallet balances." },
+    "/ledger_entries/{entryId}": { "schema": { "$ref": "#/entities/LedgerEntry" }, "description": "Append-only SHA-256 hash-chained ledger." },
+    "/studio_runs/{runId}": { "schema": { "$ref": "#/entities/StudioRun" }, "description": "Saved AeroX Studio generation runs." },
+    "/showcase/{itemId}": { "schema": { "$ref": "#/entities/ShowcaseItem" }, "description": "Public community showcase gallery." },
+    "/duels/{duelId}": { "schema": { "$ref": "#/entities/Duel" }, "description": "AI Duel Arena matches." },
+    "/custom_orders/{orderId}": { "schema": { "$ref": "#/entities/CustomOrder" }, "description": "B2B custom AI orders decoupled from token reserve." },
+    "/admin_audit_logs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Admin-only immutable reserve audit logs." },
+    "/ai_metrics/{metricId}": { "schema": { "$ref": "#/entities/AiMetric" }, "description": "Per-call AI API cost and margin records." },
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Admin RBAC marker documents." }
+  }
+}
