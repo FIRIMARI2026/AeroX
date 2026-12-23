@@ -273,7 +273,7 @@ export function StudioView({
               onClick={onOpenAuth}
               className="px-3.5 py-2 text-xs font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl transition-colors cursor-pointer"
             >
-              Google bilan kirish
+              Kirish / ID olish
             </button>
           )}
           <button
@@ -439,7 +439,7 @@ export function StudioView({
                 ) : !account ? (
                   <>
                     <Lock className="w-4 h-4" />
-                    Google bilan kirish
+                    Kirish / ID olish
                   </>
                 ) : (
                   <>

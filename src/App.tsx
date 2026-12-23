@@ -14,6 +14,8 @@ import {
   Database,
   ShoppingBag,
   Lock,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   AI_MODULES,
@@ -27,7 +29,14 @@ import {
   type SiteGateSectionId,
   type TokenPackage,
 } from './shared/catalog';
-import { apiFetch, getAdminToken, getAuthToken, setAuthToken, setLastEmail } from './lib/api';
+import {
+  apiFetch,
+  getAdminToken,
+  getAuthToken,
+  saveAccountRef,
+  setAuthToken,
+  setLastEmail,
+} from './lib/api';
 import {
   auth,
   ensureUserRecords,
@@ -194,6 +203,7 @@ export default function App() {
   const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState<boolean>(true);
   const [authOpen, setAuthOpen] = useState<boolean>(false);
   const [showLegacyPanels, setShowLegacyPanels] = useState<boolean>(false);
+  const [copiedSidebarId, setCopiedSidebarId] = useState<boolean>(false);
   const [adminGateOpen, setAdminGateOpen] = useState<boolean>(false);
   const [webhooks, setWebhooks] = useState<{ payme: boolean; click: boolean; stripe: boolean } | null>(
     null
@@ -259,7 +269,14 @@ export default function App() {
       if (fbUser) {
         try {
           const acc = await ensureUserRecords(fbUser);
-          if (acc.email) setLastEmail(acc.email);
+          if (acc.email) {
+            saveAccountRef({
+              uid: acc.uid,
+              publicId: acc.publicId,
+              name: acc.name,
+              email: acc.email,
+            });
+          }
           setFbAccount(acc);
         } catch {
           setFbAccount(null);
@@ -417,20 +434,39 @@ export default function App() {
             <>
               <div className="p-3 rounded-xl bg-gradient-to-br from-slate-50 to-blue-50/60 border border-slate-200/80 space-y-0.5 min-w-0">
                 <p className="text-sm font-bold text-slate-900 truncate">
-                  {user?.name || fbAccount?.name}
+                  {fbAccount?.name || user?.name}
                 </p>
                 <p className="text-xs font-mono text-slate-500 truncate">
-                  {user?.email || fbAccount?.email}
+                  {fbAccount?.email || user?.email}
                 </p>
-                <p className="text-xs font-mono text-slate-600 tabular-nums">
-                  ID: {user?.public_id || fbAccount?.publicId}
-                </p>
+                <div className="flex items-center justify-between gap-1 pt-0.5">
+                  <span className="text-xs font-mono font-bold text-blue-700 tabular-nums">
+                    ID: #{fbAccount?.publicId || user?.public_id}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const idVal = fbAccount?.publicId || user?.public_id || '';
+                      if (idVal) navigator.clipboard?.writeText(idVal).catch(() => {});
+                      setCopiedSidebarId(true);
+                      setTimeout(() => setCopiedSidebarId(false), 1600);
+                    }}
+                    className="p-1 rounded-md hover:bg-blue-100/70 text-slate-500 hover:text-blue-700 cursor-pointer"
+                    aria-label="ID nusxalash"
+                  >
+                    {copiedSidebarId ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
                 {fbAccount && (
                   <p className="text-[11px] font-mono text-emerald-700 tabular-nums pt-0.5">
                     Promo: {formatNum(fbAccount.promoTokens)} · Paid: {formatNum(fbAccount.paidTokens)}
                   </p>
                 )}
-                {user && (
+                {user && !fbAccount && (
                   <p className="text-xs font-mono font-bold text-blue-700 tabular-nums pt-0.5">
                     Balans: {formatNum(user.active_tokens)} tok
                   </p>
@@ -735,14 +771,14 @@ export default function App() {
                 ) : (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
                     <span>
-                      Studio, Duel, Showcase va Buyurtmalarning doimiy bulutli balansi uchun Google bilan kiring (+50 promo_tokens bonus).
+                      Studio, Duel, Showcase va Buyurtmalarning doimiy bulutli balansi uchun hisob oching yoki ID bilan kiring (+50 promo_tokens bonus).
                     </span>
                     <button
                       type="button"
                       onClick={() => setAuthOpen(true)}
                       className="px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shrink-0 cursor-pointer"
                     >
-                      Google bilan ulash
+                      Hisob ochish / ID
                     </button>
                   </div>
                 )}

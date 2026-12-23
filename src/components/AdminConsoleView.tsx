@@ -15,6 +15,7 @@ import {
   EyeOff,
   Lock,
   Receipt,
+  Vault,
 } from 'lucide-react';
 import {
   ADMIN_RESERVE_DEFAULT_TOKENS,
@@ -35,6 +36,7 @@ import {
   type PrivateUserAccount,
   type SiteGateRecord,
   type TokenCatalogPackage,
+  type VaultTransferRecord,
 } from '../shared/catalog';
 import { validateRealCard } from '../shared/cardValidation';
 import {
@@ -53,6 +55,7 @@ import {
   fetchPaymentReceipts,
   fetchPayoutRequests,
   fetchTokenCatalogPackages,
+  fetchVaultTransfers,
   saveAdminPayoutSettings,
   seedDefaultTokenPackages,
   updateCustomOrderStatus,
@@ -60,6 +63,7 @@ import {
 import { verifySecretPbkdf2 } from '../lib/security';
 import { AdminSecurityPanel } from './AdminSecurityPanel';
 import { ReceiptModal } from './ReceiptModal';
+import { RevenueVaultPanel } from './RevenueVaultPanel';
 
 interface AdminConsoleViewProps {
   account: PrivateUserAccount;
@@ -88,6 +92,7 @@ export function AdminConsoleView({
   const [orders, setOrders] = useState<CustomOrderRecord[]>([]);
   const [payOrders, setPayOrders] = useState<FirestorePaymentOrder[]>([]);
   const [payoutReqs, setPayoutReqs] = useState<PayoutRequestRecord[]>([]);
+  const [vaultTransfers, setVaultTransfers] = useState<VaultTransferRecord[]>([]);
   const [receipts, setReceipts] = useState<PaymentReceiptRecord[]>([]);
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceiptRecord | null>(null);
   const [packages, setPackages] = useState<TokenCatalogPackage[]>([]);
@@ -97,7 +102,7 @@ export function AdminConsoleView({
   const [dbUnlockInput, setDbUnlockInput] = useState('');
   const [dbUnlockErr, setDbUnlockErr] = useState<string | null>(null);
   const [dbUnlocking, setDbUnlocking] = useState(false);
-  const [activePane, setActivePane] = useState<'finance' | 'security'>('finance');
+  const [activePane, setActivePane] = useState<'finance' | 'vault' | 'security'>('finance');
 
   // Hidden card binding state
   const [receiverName, setReceiverName] = useState('');
@@ -126,7 +131,7 @@ export function AdminConsoleView({
 
   async function loadAll() {
     try {
-      const [u, l, m, o, po, pr, rc, pkgs, cfg, lock] = await Promise.all([
+      const [u, l, m, o, po, pr, rc, vt, pkgs, cfg, lock] = await Promise.all([
         fetchAllUsersForAdmin(),
         fetchAdminAuditLogs(),
         fetchAiMetricsForAdmin(),
@@ -134,6 +139,7 @@ export function AdminConsoleView({
         fetchFirestorePaymentOrders(account.uid, true),
         fetchPayoutRequests(account.uid, true),
         fetchPaymentReceipts(account.uid, true).catch(() => []),
+        fetchVaultTransfers().catch(() => []),
         fetchTokenCatalogPackages(false),
         fetchAdminPayoutSettings(),
         fetchAdminDbMasterLock().catch(() => null),
@@ -145,6 +151,7 @@ export function AdminConsoleView({
       setPayOrders(po);
       setPayoutReqs(pr);
       setReceipts(rc);
+      setVaultTransfers(vt);
       setPackages(pkgs);
       setPayoutCfg(cfg);
       setDbLock(lock);
@@ -355,6 +362,18 @@ export function AdminConsoleView({
           </button>
           <button
             type="button"
+            onClick={() => setActivePane('vault')}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+              activePane === 'vault'
+                ? 'bg-emerald-600 text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Vault className="w-3.5 h-3.5" />
+            Pul Seyfi (Kartaga o‘tkazish)
+          </button>
+          <button
+            type="button"
             onClick={() => setActivePane('security')}
             className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
               activePane === 'security'
@@ -377,6 +396,21 @@ export function AdminConsoleView({
           </button>
         )}
       </div>
+
+      {activePane === 'vault' && (
+        <RevenueVaultPanel
+          account={account}
+          payOrders={payOrders}
+          transfers={vaultTransfers}
+          payoutCfg={payoutCfg}
+          receipts={receipts}
+          onTransferred={(tr, rc) => {
+            setVaultTransfers((prev) => [tr, ...prev]);
+            setReceipts((prev) => [rc, ...prev]);
+          }}
+          onOpenReceipt={setActiveReceipt}
+        />
+      )}
 
       {activePane === 'security' && (
         <AdminSecurityPanel

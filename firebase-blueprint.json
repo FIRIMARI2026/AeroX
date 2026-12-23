@@ -336,6 +336,29 @@
         "itemTitle", "tokens", "amountUzs", "paymentMethod", "status",
         "verificationHash", "createdAt"
       ]
+    },
+    "VaultTransfer": {
+      "title": "Admin Revenue Vault Transfer",
+      "description": "Append-only admin transfer from the platform Revenue Vault (Seyf) to a masked destination card (no full PAN or CVV).",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string" },
+        "adminName": { "type": "string" },
+        "amountUzs": { "type": "integer" },
+        "cardMasked": { "type": "string" },
+        "cardLast4": { "type": "string", "pattern": "^[0-9]{4}$" },
+        "cardExpiry": { "type": "string", "pattern": "^(0[1-9]|1[0-2])/[0-9]{2}$" },
+        "bankName": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "status": { "type": "string", "enum": ["RECORDED_READY", "TRANSFERRED"] },
+        "receiptId": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "adminId", "adminName", "amountUzs", "cardMasked", "cardLast4",
+        "cardExpiry", "status", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -353,6 +376,7 @@
     "/admin_locks/{lockId}": { "schema": { "$ref": "#/entities/AdminLockVault" }, "description": "Strictly admin-only multi-layer card vault and DB lock." },
     "/site_gates/{sectionId}": { "schema": { "$ref": "#/entities/SiteGate" }, "description": "Admin-configured password gates for site sections." },
     "/receipts/{receiptId}": { "schema": { "$ref": "#/entities/PaymentReceipt" }, "description": "Append-only immutable payment receipts with SHA-256 checksum." },
+    "/vault_transfers/{transferId}": { "schema": { "$ref": "#/entities/VaultTransfer" }, "description": "Strictly admin-only immutable Safe-to-Card transfer ledger." },
     "/token_packages/{pkgId}": { "schema": { "$ref": "#/entities/TokenCatalogPackage" }, "description": "Public token store catalog packages." },
     "/payment_orders/{orderId}": { "schema": { "$ref": "#/entities/FirestorePaymentOrder" }, "description": "Persistent token purchase orders routed to admin card." },
     "/payout_requests/{reqId}": { "schema": { "$ref": "#/entities/PayoutRequest" }, "description": "Withdrawal requests with masked card + expiry MM/YY." }

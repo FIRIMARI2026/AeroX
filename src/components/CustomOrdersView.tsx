@@ -206,7 +206,7 @@ export function CustomOrdersView({ account, onOpenAuth }: CustomOrdersViewProps)
             ) : !account ? (
               <Lock className="w-4 h-4" />
             ) : null}
-            {account ? 'Buyurtmani yuborish' : 'Yuborish uchun Google bilan kiring'}
+            {account ? 'Buyurtmani yuborish' : 'Yuborish uchun kiring / ID oling'}
           </button>
         </form>
 

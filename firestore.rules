@@ -598,6 +598,38 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Strictly admin-only immutable Revenue Vault (Seyf) to Card transfers
+    match /vault_transfers/{transferId} {
+      allow get: if isValidId(transferId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(transferId) && isAdmin() &&
+        request.resource.data.keys().hasAll([
+          'adminId', 'adminName', 'amountUzs', 'cardMasked', 'cardLast4',
+          'cardExpiry', 'status', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'adminId', 'adminName', 'amountUzs', 'cardMasked', 'cardLast4',
+          'cardExpiry', 'bankName', 'receiverName', 'status', 'receiptId',
+          'note', 'createdAt'
+        ]) &&
+        request.resource.data.adminId == request.auth.uid &&
+        isBoundedString(request.resource.data.adminName, 1, 80) &&
+        request.resource.data.amountUzs is int &&
+        request.resource.data.amountUzs >= 10000 &&
+        request.resource.data.amountUzs <= 2000000000 &&
+        isBoundedString(request.resource.data.cardMasked, 8, 32) &&
+        request.resource.data.cardLast4 is string && request.resource.data.cardLast4.matches('^[0-9]{4}$') &&
+        request.resource.data.cardExpiry is string && request.resource.data.cardExpiry.matches('^(0[1-9]|1[0-2])/[0-9]{2}$') &&
+        isOptionalString(request.resource.data.bankName, 60) &&
+        isOptionalString(request.resource.data.receiverName, 80) &&
+        request.resource.data.status in ['RECORDED_READY', 'TRANSFERRED'] &&
+        isOptionalString(request.resource.data.receiptId, 128) &&
+        isOptionalString(request.resource.data.note, 240) &&
+        isValidTimestamp(request.resource.data.createdAt);
+      allow update: if false;
+      allow delete: if false;
+    }
+
     // Global default deny
     match /{document=**} {
       allow read, write: if false;

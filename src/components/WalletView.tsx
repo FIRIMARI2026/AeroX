@@ -70,7 +70,7 @@ export function WalletView({ account, onOpenAuth, onLogout }: WalletViewProps) {
         </div>
         <h1 className="text-xl font-semibold text-zinc-100">Ikki balansli hamyon & SHA-256 Ledger</h1>
         <p className="text-xs sm:text-sm text-zinc-400 max-w-md mx-auto">
-          promo_tokens (bonus/duel), paid_tokens (real to‘lov), shaxsiy 6 xonali ID va kriptografik SHA-256 jurnalni ko‘rish uchun Google bilan kiring.
+          promo_tokens (bonus/duel), paid_tokens (real to‘lov), shaxsiy 6 xonali ID va kriptografik SHA-256 jurnalni ko‘rish uchun hisob oching yoki ID bilan kiring.
         </p>
         <button
           type="button"

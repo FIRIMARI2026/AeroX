@@ -3,6 +3,10 @@ import {
   getAuth,
   browserLocalPersistence,
   setPersistence,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  sendEmailVerification,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
@@ -61,6 +65,7 @@ import {
   type StudioRunRecord,
   type TokenCatalogPackage,
   type UserProfile,
+  type VaultTransferRecord,
 } from '../shared/catalog';
 import {
   decryptJsonWithPassword,
@@ -162,6 +167,35 @@ export function isVerifiedAdminEmail(user: FirebaseUser | null): boolean {
 export async function signInWithGoogle(): Promise<PrivateUserAccount> {
   const cred = await signInWithPopup(auth, googleProvider);
   return ensureUserRecords(cred.user);
+}
+
+export async function registerWithEmail(
+  name: string,
+  email: string,
+  password: string
+): Promise<PrivateUserAccount> {
+  const cleanName = name.trim().slice(0, 80);
+  const cleanEmail = email.trim().toLowerCase();
+  const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  if (cleanName) {
+    await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+  }
+  return ensureUserRecords(cred.user, cleanName);
+}
+
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<PrivateUserAccount> {
+  const cleanEmail = email.trim().toLowerCase();
+  const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+  return ensureUserRecords(cred.user);
+}
+
+export async function sendAdminEmailVerify(): Promise<void> {
+  if (auth.currentUser) {
+    await sendEmailVerification(auth.currentUser);
+  }
 }
 
 export async function signOutFirebase(): Promise<void> {
@@ -334,12 +368,18 @@ export async function appendDualLedgerEntry(params: {
   }
 }
 
-export async function ensureUserRecords(fbUser: FirebaseUser): Promise<PrivateUserAccount> {
+export async function ensureUserRecords(
+  fbUser: FirebaseUser,
+  displayNameOverride?: string
+): Promise<PrivateUserAccount> {
   const uid = fbUser.uid;
   const userRef = doc(db, 'users', uid);
   const profileRef = doc(db, 'profiles', uid);
   const email = fbUser.email ?? '';
-  const name = (fbUser.displayName || email.split('@')[0] || 'AeroX Builder').slice(0, 80);
+  const name = (displayNameOverride || fbUser.displayName || email.split('@')[0] || 'AeroX Builder').slice(
+    0,
+    80
+  );
   const adminBootstrap = isVerifiedAdminEmail(fbUser);
 
   try {
@@ -1968,4 +2008,113 @@ export async function saveSiteGate(params: {
     handleFirestoreError(error, OperationType.WRITE, `site_gates/${params.sectionId}`);
   }
 }
+
+// ─── Admin Revenue Vault (Seyf) & Safe-to-Card Transfers ──────────────
+export async function fetchVaultTransfers(): Promise<VaultTransferRecord[]> {
+  try {
+    const q = query(collection(db, 'vault_transfers'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          adminId: String(data.adminId ?? ''),
+          adminName: String(data.adminName ?? 'Admin'),
+          amountUzs: Number(data.amountUzs ?? 0),
+          cardMasked: String(data.cardMasked ?? ''),
+          cardLast4: String(data.cardLast4 ?? ''),
+          cardExpiry: String(data.cardExpiry ?? ''),
+          bankName: String(data.bankName ?? ''),
+          receiverName: String(data.receiverName ?? ''),
+          status: (data.status === 'TRANSFERRED' ? 'TRANSFERRED' : 'RECORDED_READY') as VaultTransferRecord['status'],
+          receiptId: String(data.receiptId ?? ''),
+          note: String(data.note ?? ''),
+          createdAtMs: toMs(data.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'vault_transfers');
+  }
+}
+
+export async function createVaultToCardTransfer(params: {
+  admin: PrivateUserAccount;
+  amountUzs: number;
+  cardMasked: string;
+  cardLast4: string;
+  cardExpiry: string;
+  bankName?: string;
+  receiverName?: string;
+  note?: string;
+  availableVaultUzs: number;
+}): Promise<{ transfer: VaultTransferRecord; receipt: PaymentReceiptRecord }> {
+  const safeAmount = Math.round(params.amountUzs);
+  if (safeAmount < 10000) {
+    throw new Error('Minimal o‘tkazma summasi 10,000 UZS.');
+  }
+  if (safeAmount > params.availableVaultUzs) {
+    throw new Error('Seyfda yetarli mablag‘ mavjud emas.');
+  }
+
+  const transferRef = doc(collection(db, 'vault_transfers'));
+  const noteText = (params.note ?? 'Seyfdan kartaga yechish').trim().slice(0, 240);
+
+  const receipt = await createPaymentReceipt({
+    orderId: transferRef.id,
+    orderType: 'CARD_WITHDRAW',
+    ownerId: params.admin.uid,
+    ownerName: params.receiverName?.trim() || params.admin.name,
+    itemTitle: `Seyfdan kartaga o‘tkazma (${params.bankName?.trim() || 'Karta'})`,
+    tokens: 0,
+    amountUzs: safeAmount,
+    paymentMethod: 'CARD_PAYOUT',
+    cardMasked: params.cardMasked,
+    cardExpiry: params.cardExpiry,
+    status: 'PAYOUT_REQUESTED',
+    note: noteText,
+  });
+
+  const payload = {
+    adminId: params.admin.uid,
+    adminName: params.admin.name.slice(0, 80),
+    amountUzs: safeAmount,
+    cardMasked: params.cardMasked.slice(0, 32),
+    cardLast4: params.cardLast4.slice(0, 4),
+    cardExpiry: params.cardExpiry.slice(0, 5),
+    bankName: (params.bankName ?? '').trim().slice(0, 60),
+    receiverName: (params.receiverName ?? params.admin.name).trim().slice(0, 80),
+    status: 'RECORDED_READY' as const,
+    receiptId: receipt.id,
+    note: noteText,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(transferRef, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `vault_transfers/${transferRef.id}`);
+  }
+
+  await addDoc(collection(db, 'admin_audit_logs'), {
+    adminId: params.admin.uid,
+    action: 'VAULT_TO_CARD_TRANSFER',
+    targetUid: params.admin.uid,
+    deltaTokens: 0,
+    bucket: 'VAULT_UZS',
+    note: `Seyfdan ${safeAmount} UZS -> ${params.cardMasked} (${params.cardExpiry})`,
+    createdAt: serverTimestamp(),
+  }).catch(() => {});
+
+  return {
+    transfer: {
+      id: transferRef.id,
+      ...payload,
+      createdAtMs: Date.now(),
+    },
+    receipt,
+  };
+}
+
 

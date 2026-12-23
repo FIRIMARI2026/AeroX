@@ -974,3 +974,20 @@ export interface PaymentReceiptRecord {
   note: string;
   createdAtMs: number;
 }
+
+export interface VaultTransferRecord {
+  id: string;
+  adminId: string;
+  adminName: string;
+  amountUzs: number;
+  cardMasked: string;
+  cardLast4: string;
+  cardExpiry: string;
+  bankName: string;
+  receiverName: string;
+  status: 'RECORDED_READY' | 'TRANSFERRED';
+  receiptId: string;
+  note: string;
+  createdAtMs: number;
+}
+
